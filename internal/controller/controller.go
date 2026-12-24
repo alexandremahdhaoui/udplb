@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"sync"
 	"time"
@@ -40,6 +41,9 @@ var (
 const (
 	defaultProbeInterval = 5 * time.Second
 	defaultProbeTimeout  = 2 * time.Second
+
+	shortestRetryWait = 5 * time.Millisecond
+	longestRetryWait  = time.Second
 )
 
 type Controller struct {
@@ -185,34 +189,54 @@ func (c *Controller) assignmentLoop(ctx context.Context) {
 }
 
 func (c *Controller) healthLoop(ctx context.Context) {
+	var retry <-chan time.Time
+	wait := shortestRetryWait
+
 	for {
+		var entry types.BackendStatusEntry
+		needsWrite := false
 		select {
 		case <-ctx.Done():
 			return
-		case entry, ok := <-c.healthCh:
+		case <-retry:
+			needsWrite = true
+		case received, ok := <-c.healthCh:
 			if !ok {
 				return
 			}
-			c.mu.Lock()
-			var changed bool
-			for _, b := range c.backends {
-				if b.Id == entry.BackendId {
-					if b.Status.State != entry.State {
-						b.Status.State = entry.State
-						changed = true
-					}
-					break
-				}
-			}
-			if changed {
-				if err := c.recomputeAndApply(); err != nil {
-					slog.ErrorContext(ctx, "failed to recompute and apply after health change",
-						"err", err.Error())
-				}
-			}
-			c.mu.Unlock()
+			entry = received
+		}
+
+		c.mu.Lock()
+		needsWrite = c.setState(entry) || needsWrite
+		var err error
+		if needsWrite {
+			err = c.recomputeAndApply()
+		}
+		c.mu.Unlock()
+
+		if !needsWrite {
+			continue
+		}
+		if err == nil {
+			retry, wait = nil, shortestRetryWait
+			continue
+		}
+		slog.ErrorContext(ctx, "failed to write the backends to the kernel",
+			"err", err.Error(), "retry_in", wait)
+		retry = time.After(wait)
+		wait = min(2*wait, longestRetryWait)
+	}
+}
+
+func (c *Controller) setState(entry types.BackendStatusEntry) (isChanged bool) {
+	for _, b := range c.backends {
+		if b.Id == entry.BackendId && b.Status.State != entry.State {
+			b.Status.State = entry.State
+			return true
 		}
 	}
+	return false
 }
 
 func (c *Controller) recomputeAndApply() error {
@@ -232,11 +256,9 @@ func (c *Controller) recomputeAndApply() error {
 	kernelSessionMap := make(map[uuid.UUID]uint32, len(c.sessionMap))
 	for sessionID, backendID := range c.sessionMap {
 		kernelIndex, isAvailable := kernelIndexByID[backendID]
-		if !isAvailable {
-			delete(c.sessionMap, sessionID)
-			continue
+		if isAvailable {
+			kernelSessionMap[sessionID] = kernelIndex
 		}
-		kernelSessionMap[sessionID] = kernelIndex
 	}
 
 	backendValues := make([]types.Backend, len(available))
@@ -244,7 +266,15 @@ func (c *Controller) recomputeAndApply() error {
 		backendValues[i] = *b
 	}
 
-	return c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap)
+	if err := c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap); err != nil {
+		return err
+	}
+
+	maps.DeleteFunc(c.sessionMap, func(sessionID, _ uuid.UUID) bool {
+		_, isInTheKernel := kernelSessionMap[sessionID]
+		return !isInTheKernel
+	})
+	return nil
 }
 
 func buildBackends(config types.Config) ([]*types.Backend, error) {
