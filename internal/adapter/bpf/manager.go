@@ -204,12 +204,7 @@ func (mgr *dsManager) eventLoop(assignmentCh <-chan Assignment) {
 		}
 
 		select {
-		case e, ok := <-mgr.eventCh:
-			if !ok {
-				go mgr.triggerCloseInternally("internal event channel closed unexpectedly")
-				goto terminate
-			}
-
+		case e := <-mgr.eventCh:
 			eventQ <- func() {
 				mgr.handleEvent(e)
 			}
@@ -264,7 +259,16 @@ func (mgr *dsManager) handleEvent(e *event) {
 	}
 }
 
-func (mgr *dsManager) await(e *event) error {
+func (mgr *dsManager) execute(e *event) error {
+	select {
+	case mgr.eventCh <- e:
+	case <-mgr.terminateCh:
+		return flaterrors.Join(
+			ErrOperationAborted,
+			ErrDSManagerIsShuttingDown,
+		)
+	}
+
 	select {
 	case err := <-e.errCh:
 		if err != nil {
@@ -289,11 +293,7 @@ func (mgr *dsManager) BatchDeleteSession(batch ...uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	mgr.eventCh <- e
-	if err := mgr.await(e); err != nil {
-		return err
-	}
-	return nil
+	return mgr.execute(e)
 }
 
 func (mgr *dsManager) assignmentBatchDelete(batch []uuid.UUID) error {
@@ -308,11 +308,7 @@ func (mgr *dsManager) BatchUpdateSession(batch map[uuid.UUID]uint32) error {
 	if err != nil {
 		return err
 	}
-	mgr.eventCh <- e
-	if err := mgr.await(e); err != nil {
-		return err
-	}
-	return nil
+	return mgr.execute(e)
 }
 
 func (mgr *dsManager) assignmentBatchUpdate(batch map[uuid.UUID]uint32) error {
@@ -344,8 +340,7 @@ func (mgr *dsManager) SetObjects(
 		return flaterrors.Join(err, ErrSettingObjectsDSManager)
 	}
 
-	mgr.eventCh <- e
-	if err := mgr.await(e); err != nil {
+	if err := mgr.execute(e); err != nil {
 		return flaterrors.Join(err, ErrSettingObjectsDSManager)
 	}
 
@@ -418,8 +413,6 @@ func (mgr *dsManager) Close() error {
 	case <-mgr.doneCh:
 	case <-timeoutCh:
 	}
-
-	close(mgr.eventCh)
 
 	mgr.running = false
 	mgr.closed = true
