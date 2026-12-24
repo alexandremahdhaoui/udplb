@@ -365,9 +365,6 @@ func TestReverseCoordinatesLookupTable(t *testing.T) {
 	})
 
 	t.Run("consistent valid output across calls", func(t *testing.T) {
-		// ReverseCoordinatesLookupTable uses map iteration (non-deterministic
-		// order in Go) for filling remaining slots. We verify structural
-		// properties hold across multiple calls instead of exact equality.
 		backends := makeBackends(3)
 		var m uint32 = 47
 		for range 5 {
