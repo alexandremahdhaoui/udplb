@@ -28,21 +28,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// IMPLEMENTED: Backend monitor probes backends via UDP dial at a configurable
-// interval and dispatches BackendStatusEntry events to watchers.
-
-// BackendState is data kind of type `volatile`.
-//
-// Please see `internal/controller/README.md` to learn more about data
-// kinds, types, signal transduction and pathways.
-
 var (
 	_ types.Watcher[types.BackendStatusEntry] = &backendState{}
 	_ types.Runnable                          = &backendState{}
 )
 
-// backendState periodically probes backends and dispatches
-// BackendStatusEntry events to watchers.
 type backendState struct {
 	backends    map[uuid.UUID]types.BackendSpec
 	interval    time.Duration
@@ -56,7 +46,6 @@ type backendState struct {
 	terminateCh chan struct{}
 }
 
-// NewBackendState creates a new backendState health-check watcher.
 func NewBackendState(
 	backends map[uuid.UUID]types.BackendSpec,
 	interval, timeout time.Duration,
@@ -119,9 +108,6 @@ terminate:
 
 var probePayload = util.SessionHeader(uuid.Nil)
 
-// probe sends a UDP echo probe to the backend and awaits a response.
-// If the backend echoes back within the timeout, it returns StateAvailable.
-// Any error (dial failure, write error, read timeout) returns StateUnavailable.
 func probe(spec types.BackendSpec, timeout time.Duration) types.State {
 	addr := net.JoinHostPort(spec.IP.String(), fmt.Sprintf("%d", spec.Port))
 	conn, err := net.DialTimeout("udp", addr, timeout)
@@ -130,20 +116,16 @@ func probe(spec types.BackendSpec, timeout time.Duration) types.State {
 	}
 	defer func() { _ = conn.Close() }()
 
-	// Set write+read deadline to the timeout.
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return types.StateUnavailable
 	}
 
-	// Send probe payload.
 	if _, err := conn.Write(probePayload); err != nil {
 		return types.StateUnavailable
 	}
 
-	// Await echo response.
 	buf := make([]byte, len(probePayload))
 	if _, err := conn.Read(buf); err != nil {
-		// Timeout or read error means backend is not responding.
 		return types.StateUnavailable
 	}
 

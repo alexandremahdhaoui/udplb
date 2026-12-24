@@ -31,7 +31,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Stats tracks per-session receive counts and source IPs. Safe for concurrent use.
 type Stats struct {
 	mu            sync.Mutex
 	TotalReceived int
@@ -39,7 +38,6 @@ type Stats struct {
 	SourceIPs     map[string]struct{}
 }
 
-// NewStats creates an initialized Stats instance.
 func NewStats() *Stats {
 	return &Stats{
 		Sessions:  make(map[uuid.UUID]int),
@@ -47,7 +45,6 @@ func NewStats() *Stats {
 	}
 }
 
-// Record adds a received packet to the stats.
 func (s *Stats) Record(sessionID uuid.UUID, sourceAddr *net.UDPAddr) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -59,7 +56,6 @@ func (s *Stats) Record(sessionID uuid.UUID, sourceAddr *net.UDPAddr) {
 	}
 }
 
-// Snapshot returns a JSON-serializable snapshot of current stats.
 func (s *Stats) Snapshot() StatsReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,7 +73,6 @@ func (s *Stats) Snapshot() StatsReport {
 	}
 }
 
-// StatsReport is the JSON output format for periodic and final reports.
 type StatsReport struct {
 	Timestamp      string         `json:"timestamp"`
 	TotalReceived  int            `json:"totalReceived"`
@@ -105,17 +100,14 @@ func main() {
 
 	stats := NewStats()
 
-	// Set up signal handling.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	// Start periodic reporting.
 	reportTicker := time.NewTicker(*reportInterval)
 	defer reportTicker.Stop()
 
 	doneCh := make(chan struct{})
 
-	// Report goroutine.
 	go func() {
 		for {
 			select {
@@ -127,13 +119,11 @@ func main() {
 		}
 	}()
 
-	// Receive goroutine.
 	go func() {
 		buf := make([]byte, 65535)
 		for {
 			n, remoteAddr, err := conn.ReadFromUDP(buf)
 			if err != nil {
-				// Check if the connection was closed (normal shutdown).
 				select {
 				case <-doneCh:
 					return
@@ -150,19 +140,16 @@ func main() {
 
 			stats.Record(sid, remoteAddr)
 
-			// Echo the packet back to the sender.
 			if remoteAddr != nil {
 				_, _ = conn.WriteToUDP(buf[:n], remoteAddr)
 			}
 		}
 	}()
 
-	// Wait for signal.
 	<-sigCh
 	close(doneCh)
 	_ = conn.Close()
 
-	// Print final summary.
 	fmt.Fprintln(os.Stderr, "received signal, shutting down")
 	printReport(stats.Snapshot())
 }

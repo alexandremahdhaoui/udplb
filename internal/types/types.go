@@ -25,58 +25,27 @@ import (
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
 )
 
-/*******************************************************************************
- * Assignment
- *
- ******************************************************************************/
-
 type Assignment struct {
 	BackendId uuid.UUID
 	SessionId uuid.UUID
 }
 
-/*******************************************************************************
- * BackendSpec
- *
- ******************************************************************************/
-
-// BackendSpec is data kind of type `persisted`.
 type BackendSpec struct {
 	IP      net.IP
 	Port    int
 	MacAddr net.HardwareAddr
 
-	// The desired state of the backend.
 	State State
 }
 
-/*******************************************************************************
- * BackendStatus
- *
- ******************************************************************************/
-
-// BackendStatus is a data kind of type `volatile`.
 type BackendStatus struct {
-	// The actual/current state of the backend.
 	State State
 }
 
-/*******************************************************************************
- * BackendStatusEntry
- *
- ******************************************************************************/
-
-// BackendStatusEntry associates a backend ID with its current state.
-// Used by the backendState monitor and the BackendStatus DVDS.
 type BackendStatusEntry struct {
 	BackendId uuid.UUID
 	State     State
 }
-
-/*******************************************************************************
- * Backend
- *
- ******************************************************************************/
 
 const NCoordinates = 4
 
@@ -92,15 +61,13 @@ func (b Backend) Coordinates() [NCoordinates]uint32 {
 	return b.coordinates
 }
 
-// May be constructed from varied source, such as kubernetes resources.
 func NewBackend(
 	id uuid.UUID,
 	spec BackendSpec,
 	status BackendStatus,
 ) *Backend {
-	h := id // sha256.Sum256([]byte(id[:]))
+	h := id
 
-	// -- cache coordinates
 	coordinates := [NCoordinates]uint32{}
 	for i := range NCoordinates {
 		coordinates[i] = binary.LittleEndian.Uint32(h[4*i : 4*(i+1)])
@@ -113,11 +80,6 @@ func NewBackend(
 		coordinates: coordinates,
 	}
 }
-
-/*******************************************************************************
- * Config
- *
- ******************************************************************************/
 
 type BackendConfig struct {
 	Enabled bool   `json:"enabled"`
@@ -140,8 +102,7 @@ func GetConfig(filepath string) (Config, error) {
 		err error
 	)
 
-	if filepath == "-" { // read from stdin
-		// TODO: unblock when reading from stdin
+	if filepath == "-" {
 		b, err = io.ReadAll(os.Stdin)
 	} else {
 		b, err = os.ReadFile(filepath)
@@ -159,43 +120,18 @@ func GetConfig(filepath string) (Config, error) {
 	return out, nil
 }
 
-/*******************************************************************************
- * FilterFunc
- *
- ******************************************************************************/
-
 type FilterFunc[T any] func(obj T, entry T) bool
-
-/*******************************************************************************
- * State
- *
- ******************************************************************************/
 
 type (
 	State int
 )
 
 const (
-	// A subsystem is in Unknown state and must be considered Unavailable
-	// until it state becomes known again.
 	StateUnknown State = iota
 
-	// A subsystem is healthy available.
-	// E.g.:
-	//		A backend is healthy and available. It can accept packets destinated
-	//		to new sessions.
 	StateAvailable
 
-	// A subsystem is healthy however scheduling new workload on this subsystem
-	// is not permitted.
-	// E.g.:
-	//		A backend is healthy can receive packets for mapped sessions but
-	//		cannot accept packets destinated to new sessions.
 	StateUnschedulable
 
-	//
-	// E.g.:
-	//		A backend is down and cannot accept any packet. We can evict a backend
-	//      by marking it as unavailable.
 	StateUnavailable
 )

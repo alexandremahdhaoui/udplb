@@ -27,17 +27,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 func TestNCoordinates(t *testing.T) {
 	assert.Equal(t, 4, NCoordinates)
 }
-
-// ---------------------------------------------------------------------------
-// State constants
-// ---------------------------------------------------------------------------
 
 func TestStateConstants(t *testing.T) {
 	t.Run("StateUnknown is zero value", func(t *testing.T) {
@@ -61,10 +53,6 @@ func TestStateConstants(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// StateMachineCommand constants
-// ---------------------------------------------------------------------------
-
 func TestStateMachineCommandConstants(t *testing.T) {
 	t.Run("command string values", func(t *testing.T) {
 		assert.Equal(t, StateMachineCommand("Add"), AddCommand)
@@ -85,10 +73,6 @@ func TestStateMachineCommandConstants(t *testing.T) {
 		}
 	})
 }
-
-// ---------------------------------------------------------------------------
-// NewBackend / Backend.Coordinates
-// ---------------------------------------------------------------------------
 
 func TestNewBackend(t *testing.T) {
 	t.Run("creates backend with correct fields", func(t *testing.T) {
@@ -133,7 +117,6 @@ func TestBackendCoordinates(t *testing.T) {
 	t.Run("returns cached coordinates", func(t *testing.T) {
 		id := uuid.New()
 		b := NewBackend(id, BackendSpec{}, BackendStatus{})
-		// Call twice to confirm it returns the same cached value.
 		c1 := b.Coordinates()
 		c2 := b.Coordinates()
 		assert.Equal(t, c1, c2)
@@ -145,10 +128,6 @@ func TestBackendCoordinates(t *testing.T) {
 		assert.Len(t, coords, NCoordinates)
 	})
 }
-
-// ---------------------------------------------------------------------------
-// GetConfig
-// ---------------------------------------------------------------------------
 
 func TestGetConfig(t *testing.T) {
 	t.Run("reads valid YAML config from file", func(t *testing.T) {
@@ -231,7 +210,6 @@ backends:
     mac: "de:ad:be:ef:00:01"
     port: 7070
 `
-		// Create a pipe and replace os.Stdin to simulate stdin input.
 		r, w, err := os.Pipe()
 		require.NoError(t, err)
 
@@ -239,7 +217,6 @@ backends:
 		defer func() { os.Stdin = origStdin }()
 		os.Stdin = r
 
-		// Write YAML content and close the writer so ReadAll returns.
 		_, err = w.WriteString(yamlContent)
 		require.NoError(t, err)
 		require.NoError(t, w.Close())
@@ -258,8 +235,6 @@ backends:
 	})
 
 	t.Run("returns error when stdin read fails", func(t *testing.T) {
-		// Create a pipe, close the read end to cause an error, then
-		// replace os.Stdin with the closed reader.
 		r, w, err := os.Pipe()
 		require.NoError(t, err)
 		require.NoError(t, w.Close())
@@ -294,10 +269,6 @@ port: 3000
 		assert.Empty(t, cfg.Backends)
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Struct types: basic field verification
-// ---------------------------------------------------------------------------
 
 func TestAssignment(t *testing.T) {
 	backendId := uuid.New()

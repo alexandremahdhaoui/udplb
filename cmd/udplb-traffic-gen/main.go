@@ -30,19 +30,16 @@ import (
 	"github.com/google/uuid"
 )
 
-// SessionStats tracks per-session packet counts.
 type SessionStats struct {
 	Sent int `json:"sent"`
 }
 
-// Report is the final JSON output printed on completion.
 type Report struct {
 	TotalSent int                      `json:"totalSent"`
 	Duration  string                   `json:"duration"`
 	Sessions  map[string]*SessionStats `json:"sessions"`
 }
 
-// GenerateSessions creates n unique session UUIDs.
 func GenerateSessions(n int) []uuid.UUID {
 	sessions := make([]uuid.UUID, n)
 	for i := 0; i < n; i++ {
@@ -94,13 +91,11 @@ func main() {
 
 	sessionIDs := GenerateSessions(*sessions)
 
-	// Pre-build packets for each session.
 	packets := make([][]byte, len(sessionIDs))
 	for i, sid := range sessionIDs {
 		packets[i] = BuildPacket(sid, *payloadSize)
 	}
 
-	// Initialize per-session stats.
 	report := &Report{
 		Sessions: make(map[string]*SessionStats, len(sessionIDs)),
 	}
@@ -108,11 +103,9 @@ func main() {
 		report.Sessions[sid.String()] = &SessionStats{}
 	}
 
-	// Set up signal handling.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	// Send packets at the configured rate using a ticker.
 	interval := time.Duration(float64(time.Second) / float64(*rate))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

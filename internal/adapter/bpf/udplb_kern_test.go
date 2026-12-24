@@ -30,7 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// XDP return codes from linux/bpf.h.
 const (
 	xdpAborted  = 0
 	xdpDrop     = 1
@@ -39,7 +38,6 @@ const (
 	xdpRedirect = 4
 )
 
-// Test constants.
 var (
 	lbIP   = net.ParseIP("10.0.0.1")
 	lbPort = uint16(12345)
@@ -58,11 +56,6 @@ var (
 	bePort = uint16(8080)
 )
 
-// -------------------------------------------------------------------
-// -- Test helpers
-// -------------------------------------------------------------------
-
-// loadTestProgram loads the XDP program with the given config and returns the kernel objects.
 func loadTestProgram(t *testing.T, ip net.IP, port uint16, lookupTableSize uint32) *udplbObjects {
 	t.Helper()
 
@@ -86,63 +79,52 @@ func loadTestProgram(t *testing.T, ip net.IP, port uint16, lookupTableSize uint3
 	return objs
 }
 
-// populateBackends writes backend specs into the active backend list map and
-// populates the lookup table so hash_modulo(session_id) maps to a backend index.
 func populateBackends(t *testing.T, objs *udplbObjects, backends []udplbBackendSpecT, lookupTableSize uint32) {
 	t.Helper()
 
-	// Write backends to backend_list_a (active_pointer defaults to 0 → reads from _a).
 	for i, be := range backends {
 		idx := uint32(i)
 		require.NoError(t, objs.BackendListA.Put(idx, be))
 	}
 
-	// Populate lookup_table_a: distribute slots round-robin across backends.
 	for i := uint32(0); i < lookupTableSize; i++ {
 		backendIdx := i % uint32(len(backends))
 		require.NoError(t, objs.LookupTableA.Put(i, backendIdx))
 	}
 }
 
-// buildPacket constructs a raw Ethernet frame containing an IPv4/UDP packet
-// with the UDPLB payload (4-byte prefix + 16-byte session UUID).
 func buildPacket(srcMAC, dstMAC net.HardwareAddr, srcIP, dstIP net.IP, srcPort, dstPort uint16, sessionID uuid.UUID) []byte {
 	const (
 		ethLen  = 14
 		ipLen   = 20
 		udpLen  = 8
-		dataLen = 20 // 4-byte prefix + 16-byte UUID
+		dataLen = 20
 	)
 
 	pkt := make([]byte, ethLen+ipLen+udpLen+dataLen)
 
-	// -- Ethernet header
 	copy(pkt[0:6], dstMAC)
 	copy(pkt[6:12], srcMAC)
-	binary.BigEndian.PutUint16(pkt[12:14], 0x0800) // ETH_P_IP
+	binary.BigEndian.PutUint16(pkt[12:14], 0x0800)
 
-	// -- IPv4 header
 	ip := pkt[ethLen:]
-	ip[0] = 0x45                                                      // version=4, IHL=5
-	binary.BigEndian.PutUint16(ip[2:4], uint16(ipLen+udpLen+dataLen)) // total length
-	ip[8] = 64                                                        // TTL
-	ip[9] = 17                                                        // IPPROTO_UDP
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], uint16(ipLen+udpLen+dataLen))
+	ip[8] = 64
+	ip[9] = 17
 	copy(ip[12:16], srcIP.To4())
 	copy(ip[16:20], dstIP.To4())
 
-	// -- UDP header
 	udp := pkt[ethLen+ipLen:]
 	binary.BigEndian.PutUint16(udp[0:2], srcPort)
 	binary.BigEndian.PutUint16(udp[2:4], dstPort)
 	binary.BigEndian.PutUint16(udp[4:6], uint16(udpLen+dataLen))
 
-	// -- UDPLB payload
 	copy(pkt[ethLen+ipLen+udpLen:], util.SessionHeader(sessionID))
 
 	return pkt
 }
 
-// makeBackendSpec creates a udplbBackendSpecT from IP, port, and MAC.
 func makeBackendSpec(id uuid.UUID, ip net.IP, port uint16, mac [6]uint8) udplbBackendSpecT {
 	be := udplbBackendSpecT{
 		Ip:   util.NetIPv4ToUint32(ip),
@@ -153,29 +135,21 @@ func makeBackendSpec(id uuid.UUID, ip net.IP, port uint16, mac [6]uint8) udplbBa
 	return be
 }
 
-// extractDstMAC reads the destination MAC from a raw Ethernet frame.
 func extractDstMAC(pkt []byte) net.HardwareAddr {
 	return net.HardwareAddr(pkt[0:6])
 }
 
-// extractSrcMAC reads the source MAC from a raw Ethernet frame.
 func extractSrcMAC(pkt []byte) net.HardwareAddr {
 	return net.HardwareAddr(pkt[6:12])
 }
 
-// extractDstIP reads the destination IP from the IPv4 header in a raw frame.
 func extractDstIP(pkt []byte) net.IP {
-	return net.IP(pkt[30:34]) // 14 (eth) + 16 (ip offset to daddr)
+	return net.IP(pkt[30:34])
 }
 
-// extractDstPort reads the UDP destination port from a raw frame.
 func extractDstPort(pkt []byte) uint16 {
-	return binary.BigEndian.Uint16(pkt[36:38]) // 14 (eth) + 20 (ip) + 2 (udp offset to dst)
+	return binary.BigEndian.Uint16(pkt[36:38])
 }
-
-// -------------------------------------------------------------------
-// -- Tests: packets that should NOT be load-balanced (XDP_PASS)
-// -------------------------------------------------------------------
 
 func TestXDP_WrongDestIP_ReturnsPass(t *testing.T) {
 	objs := loadTestProgram(t, lbIP, lbPort, 7)
@@ -201,7 +175,6 @@ func TestXDP_NonUDP_ReturnsPass(t *testing.T) {
 	objs := loadTestProgram(t, lbIP, lbPort, 7)
 
 	pkt := buildPacket(clientMAC, lbMAC, clientIP, lbIP, 54321, lbPort, uuid.New())
-	// Overwrite IP protocol from UDP (17) to TCP (6).
 	pkt[14+9] = 6
 
 	ret, _, err := objs.Udplb.Test(pkt)
@@ -213,7 +186,6 @@ func TestXDP_NonIPv4_ReturnsPass(t *testing.T) {
 	objs := loadTestProgram(t, lbIP, lbPort, 7)
 
 	pkt := buildPacket(clientMAC, lbMAC, clientIP, lbIP, 54321, lbPort, uuid.New())
-	// Overwrite ethertype from IPv4 (0x0800) to IPv6 (0x86DD).
 	binary.BigEndian.PutUint16(pkt[12:14], 0x86DD)
 
 	ret, _, err := objs.Udplb.Test(pkt)
@@ -225,7 +197,6 @@ func TestXDP_WrongPrefix_ReturnsPass(t *testing.T) {
 	objs := loadTestProgram(t, lbIP, lbPort, 7)
 
 	pkt := buildPacket(clientMAC, lbMAC, clientIP, lbIP, 54321, lbPort, uuid.New())
-	// Overwrite UDPLB prefix with garbage.
 	binary.LittleEndian.PutUint32(pkt[42:46], 0xDEADBEEF)
 
 	ret, _, err := objs.Udplb.Test(pkt)
@@ -236,18 +207,13 @@ func TestXDP_WrongPrefix_ReturnsPass(t *testing.T) {
 func TestXDP_TruncatedPacket_ReturnsPass(t *testing.T) {
 	objs := loadTestProgram(t, lbIP, lbPort, 7)
 
-	// Build a valid packet and truncate it before the UDPLB payload.
 	pkt := buildPacket(clientMAC, lbMAC, clientIP, lbIP, 54321, lbPort, uuid.New())
-	pkt = pkt[:42] // cut off UDPLB payload (eth + ip + udp = 42 bytes)
+	pkt = pkt[:42]
 
 	ret, _, err := objs.Udplb.Test(pkt)
 	require.NoError(t, err)
 	assert.Equal(t, uint32(xdpPass), ret, "truncated packet should pass through")
 }
-
-// -------------------------------------------------------------------
-// -- Tests: packets that SHOULD be load-balanced (XDP_TX)
-// -------------------------------------------------------------------
 
 func TestXDP_ValidPacket_ReturnsTX(t *testing.T) {
 	const lookupTableSize = uint32(7)
@@ -267,19 +233,15 @@ func TestXDP_ValidPacket_ReturnsTX(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint32(xdpTx), ret, "valid UDPLB packet should be forwarded via XDP_TX")
 
-	// Verify destination MAC was rewritten to backend MAC.
 	gotMAC := extractDstMAC(out)
 	assert.Equal(t, net.HardwareAddr(be0MAC[:]), gotMAC, "dst MAC should be rewritten to backend MAC")
 
-	// Verify source MAC was rewritten to LB interface MAC.
 	gotSrcMAC := extractSrcMAC(out)
 	assert.Equal(t, lbMAC, gotSrcMAC, "src MAC should be rewritten to LB interface MAC")
 
-	// Verify destination IP was rewritten to backend IP.
 	gotIP := extractDstIP(out)
 	assert.True(t, be0IP.Equal(gotIP), "dst IP should be rewritten to backend IP, got %s", gotIP)
 
-	// Verify destination port was rewritten to backend port.
 	gotPort := extractDstPort(out)
 	assert.Equal(t, bePort, gotPort, "dst port should be rewritten to backend port")
 }
@@ -299,7 +261,6 @@ func TestXDP_SessionAffinity(t *testing.T) {
 	}
 	populateBackends(t, objs, backends, lookupTableSize)
 
-	// Send the same session 50 times; all should hit the same backend.
 	sessionID := uuid.New()
 	var firstMAC net.HardwareAddr
 
@@ -338,7 +299,6 @@ func TestXDP_MultiSessionDistribution(t *testing.T) {
 	}
 	populateBackends(t, objs, backends, lookupTableSize)
 
-	// Send 100 unique sessions and count which backend each hits.
 	macToCount := make(map[string]int)
 	for i := 0; i < 100; i++ {
 		sessionID := uuid.New()
@@ -354,8 +314,6 @@ func TestXDP_MultiSessionDistribution(t *testing.T) {
 
 	t.Logf("Distribution across backends: %v", macToCount)
 
-	// With 3 backends and 100 sessions, each backend should receive at least 1 session.
-	// Hash distribution won't be perfect but should not be degenerate.
 	assert.Len(t, macToCount, 3, "all 3 backends should receive at least 1 session")
 	for mac, count := range macToCount {
 		assert.Greater(t, count, 0, "backend %s received 0 sessions", mac)
@@ -381,14 +339,11 @@ func TestXDP_PacketRewrite_Checksums(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint32(xdpTx), ret)
 
-	// Verify IP checksum is non-zero (was recomputed by XDP program).
-	ipCsum := binary.BigEndian.Uint16(out[24:26]) // 14 (eth) + 10 (ip checksum offset)
+	ipCsum := binary.BigEndian.Uint16(out[24:26])
 	assert.NotZero(t, ipCsum, "IP checksum should be recomputed after rewrite")
 
-	// Verify the IP header checksum is valid by computing it ourselves.
 	ipHeader := make([]byte, 20)
 	copy(ipHeader, out[14:34])
-	// Zero out checksum field for verification.
 	ipHeader[10] = 0
 	ipHeader[11] = 0
 	var sum uint32
