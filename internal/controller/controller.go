@@ -55,12 +55,15 @@ type Controller struct {
 	bpfProg types.Runnable
 	bpfMgr  bpfadapter.DataStructureManager
 
-	mu            sync.Mutex
-	sessionMap    map[uuid.UUID]uuid.UUID
-	healthMux     *util.WatcherMux[types.BackendStatusEntry]
-	healthMonitor types.Runnable
-	healthCh      <-chan types.BackendStatusEntry
-	healthCancel  func()
+	mu                sync.Mutex
+	sessionMap        map[uuid.UUID]uuid.UUID
+	lookupTable       []uint32
+	kernelIndexByID   map[uuid.UUID]uint32
+	misplacedSessions chan struct{}
+	healthMux         *util.WatcherMux[types.BackendStatusEntry]
+	healthMonitor     types.Runnable
+	healthCh          <-chan types.BackendStatusEntry
+	healthCancel      func()
 }
 
 func New(config types.Config) (*Controller, error) {
@@ -116,16 +119,17 @@ func New(config types.Config) (*Controller, error) {
 	}
 
 	return &Controller{
-		config:          config,
-		backends:        backends,
-		lookupTableSize: lookupTableSize,
-		bpfProg:         bpfProg,
-		bpfMgr:          bpfMgr,
-		sessionMap:      make(map[uuid.UUID]uuid.UUID),
-		healthMux:       healthMux,
-		healthMonitor:   healthMonitor,
-		healthCh:        healthCh,
-		healthCancel:    healthCancel,
+		config:            config,
+		backends:          backends,
+		lookupTableSize:   lookupTableSize,
+		bpfProg:           bpfProg,
+		bpfMgr:            bpfMgr,
+		sessionMap:        make(map[uuid.UUID]uuid.UUID),
+		misplacedSessions: make(chan struct{}, 1),
+		healthMux:         healthMux,
+		healthMonitor:     healthMonitor,
+		healthCh:          healthCh,
+		healthCancel:      healthCancel,
 	}, nil
 }
 
@@ -181,11 +185,34 @@ func (c *Controller) assignmentLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
-			c.mu.Lock()
-			c.sessionMap[assignment.SessionId] = assignment.BackendId
-			c.mu.Unlock()
+			if c.rememberSession(assignment) {
+				select {
+				case c.misplacedSessions <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
+}
+
+func (c *Controller) rememberSession(assignment types.Assignment) (isMisplaced bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	kernelIndex, isInTheKernel := c.kernelIndexByID[c.sessionMap[assignment.SessionId]]
+	if !isInTheKernel {
+		c.sessionMap[assignment.SessionId] = assignment.BackendId
+		kernelIndex, isInTheKernel = c.kernelIndexByID[assignment.BackendId]
+	}
+	return isInTheKernel &&
+		c.lookupTable[kernelHash(assignment.SessionId)%c.lookupTableSize] != kernelIndex
+}
+
+func kernelHash(session uuid.UUID) (hash uint32) {
+	for _, octet := range session {
+		hash = uint32(int32(int8(octet))) + (hash << 6) + (hash << 16) - hash
+	}
+	return hash
 }
 
 func (c *Controller) healthLoop(ctx context.Context) {
@@ -200,6 +227,8 @@ func (c *Controller) healthLoop(ctx context.Context) {
 			return
 		case <-retry:
 			needsWrite = true
+		case <-c.misplacedSessions:
+			needsWrite = retry == nil
 		case received, ok := <-c.healthCh:
 			if !ok {
 				return
@@ -269,6 +298,7 @@ func (c *Controller) recomputeAndApply() error {
 	if err := c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap); err != nil {
 		return err
 	}
+	c.lookupTable, c.kernelIndexByID = lookupTable, kernelIndexByID
 
 	maps.DeleteFunc(c.sessionMap, func(sessionID, _ uuid.UUID) bool {
 		_, isInTheKernel := kernelSessionMap[sessionID]
