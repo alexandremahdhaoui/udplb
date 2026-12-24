@@ -32,10 +32,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// -------------------------------------------------------------------
-// -- Errors
-// -------------------------------------------------------------------
-
 var (
 	ErrCreatingController = errors.New("creating controller")
 	ErrInvalidConfig      = errors.New("invalid config")
@@ -46,12 +42,6 @@ const (
 	defaultProbeTimeout  = 2 * time.Second
 )
 
-// -------------------------------------------------------------------
-// -- Controller
-// -------------------------------------------------------------------
-
-// Controller wires the BPF adapter with the RLT computation and
-// provides Run/Close lifecycle methods.
 type Controller struct {
 	config   types.Config
 	backends []*types.Backend
@@ -61,7 +51,6 @@ type Controller struct {
 	bpfProg types.Runnable
 	bpfMgr  bpfadapter.DataStructureManager
 
-	// Health monitoring
 	mu            sync.Mutex
 	sessionMap    map[uuid.UUID]uuid.UUID
 	healthMux     *util.WatcherMux[types.BackendStatusEntry]
@@ -70,21 +59,17 @@ type Controller struct {
 	healthCancel  func()
 }
 
-// New builds and wires the controller from a parsed config.
 func New(config types.Config) (*Controller, error) {
-	// -- Parse network interface.
 	iface, err := net.InterfaceByName(config.Ifname)
 	if err != nil {
 		return nil, fmt.Errorf("%w: interface %q: %w", ErrCreatingController, config.Ifname, err)
 	}
 
-	// -- Parse IP.
 	ip := net.ParseIP(config.IP)
 	if ip == nil {
 		return nil, fmt.Errorf("%w: %w: cannot parse IP %q", ErrCreatingController, ErrInvalidConfig, config.IP)
 	}
 
-	// -- Build backends from config.
 	backends, err := buildBackends(config)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCreatingController, err)
@@ -92,13 +77,11 @@ func New(config types.Config) (*Controller, error) {
 
 	lookupTableSize := computeLookupTableSize(len(backends))
 
-	// -- Build backend spec map for health monitor.
 	backendSpecs := make(map[uuid.UUID]types.BackendSpec)
 	for _, b := range backends {
 		backendSpecs[b.Id] = b.Spec
 	}
 
-	// -- Create health monitor.
 	healthMux := util.NewWatcherMux[types.BackendStatusEntry](
 		100,
 		util.NewDispatchFuncWithTimeout[types.BackendStatusEntry](time.Second),
@@ -111,13 +94,11 @@ func New(config types.Config) (*Controller, error) {
 	)
 	healthCh, healthCancel := healthMonitor.Watch()
 
-	// -- Create assignment watcher mux.
 	assignmentMux := util.NewWatcherMux[types.Assignment](
 		100,
 		util.NewDispatchFuncWithTimeout[types.Assignment](time.Second),
 	)
 
-	// -- Create BPF adapter.
 	bpfProg, bpfMgr, err := bpfadapter.New(
 		uuid.New(),
 		iface,
@@ -144,12 +125,6 @@ func New(config types.Config) (*Controller, error) {
 	}, nil
 }
 
-// -------------------------------------------------------------------
-// -- Lifecycle
-// -------------------------------------------------------------------
-
-// Run starts the BPF program and the data structure manager, then
-// computes and sets the initial lookup table.
 func (c *Controller) Run(ctx context.Context) error {
 	if err := c.bpfProg.Run(ctx); err != nil {
 		return err
@@ -165,9 +140,6 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 	go c.healthLoop(ctx)
 
-	// -- Compute initial RLT and set BPF objects.
-	// SetObjects must be called after bpfMgr.Run() because the
-	// manager's event loop must be running to process the event.
 	c.mu.Lock()
 	if err := c.recomputeAndApply(); err != nil {
 		c.mu.Unlock()
@@ -178,8 +150,6 @@ func (c *Controller) Run(ctx context.Context) error {
 	return nil
 }
 
-// Close shuts down the data structure manager then the BPF program
-// (reverse order of startup).
 func (c *Controller) Close() error {
 	var errs error
 	c.healthCancel()
@@ -194,10 +164,6 @@ func (c *Controller) Close() error {
 	}
 	return errs
 }
-
-// -------------------------------------------------------------------
-// -- Loops
-// -------------------------------------------------------------------
 
 func (c *Controller) assignmentLoop(ctx context.Context) {
 	ch, cancel := c.bpfMgr.WatchAssignment()
@@ -218,8 +184,6 @@ func (c *Controller) assignmentLoop(ctx context.Context) {
 	}
 }
 
-// healthLoop consumes health status events and triggers BPF map
-// updates when a backend's state changes.
 func (c *Controller) healthLoop(ctx context.Context) {
 	for {
 		select {
@@ -283,12 +247,6 @@ func (c *Controller) recomputeAndApply() error {
 	return c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap)
 }
 
-// -------------------------------------------------------------------
-// -- Helpers
-// -------------------------------------------------------------------
-
-// buildBackends converts BackendConfig entries into Backend pointers.
-// Only enabled backends are included.
 func buildBackends(config types.Config) ([]*types.Backend, error) {
 	var out []*types.Backend
 	for i, bc := range config.Backends {
@@ -306,7 +264,6 @@ func buildBackends(config types.Config) ([]*types.Backend, error) {
 			return nil, fmt.Errorf("%w: backend[%d]: %w", ErrInvalidConfig, i, err)
 		}
 
-		// Deterministic UUID from namespace + backend IP:port string.
 		id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(fmt.Sprintf("%s:%d", bc.IP, bc.Port)))
 
 		b := types.NewBackend(id, types.BackendSpec{
@@ -323,11 +280,8 @@ func buildBackends(config types.Config) ([]*types.Backend, error) {
 	return out, nil
 }
 
-// lookupTablePrimes is a list of primes used for lookup table sizing.
 var lookupTablePrimes = []uint32{7, 13, 23, 47, 97, 197, 397, 797}
 
-// computeLookupTableSize picks the smallest prime from lookupTablePrimes
-// that is >= 2*n. Falls back to the largest prime if none qualifies.
 func computeLookupTableSize(n int) uint32 {
 	target := uint32(2 * n)
 	for _, p := range lookupTablePrimes {
@@ -338,8 +292,6 @@ func computeLookupTableSize(n int) uint32 {
 	return lookupTablePrimes[len(lookupTablePrimes)-1]
 }
 
-// filterAvailable returns backends whose desired state (Spec.State)
-// and actual state (Status.State) are both StateAvailable.
 func filterAvailable(backends []*types.Backend) []*types.Backend {
 	var out []*types.Backend
 	for _, b := range backends {
