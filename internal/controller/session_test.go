@@ -204,7 +204,9 @@ func TestASessionLeavesABackendThatGoesDown(t *testing.T) {
 	failingID := lb.controller.backends[1].Id
 
 	lb.setHealth(1, types.StateUnavailable)
-	for session := range placement {
-		require.NotEqual(t, failingID, lb.sendPacket(session))
+	for session, backend := range placement {
+		newBackend, isNewForTheKernel := lb.routeLikeTheKernel(session)
+		require.Equal(t, backend == failingID, isNewForTheKernel)
+		require.NotEqual(t, failingID, newBackend)
 	}
 }
