@@ -117,14 +117,9 @@ func startWithJoins(t *testing.T) (*kernelWithJoins, *Controller, chan types.Bac
 	require.NoError(t, c.recomputeAndApply())
 
 	ctx, cancel := context.WithCancel(context.Background())
-	var loops sync.WaitGroup
-	loops.Add(2)
-	go func() { defer loops.Done(); c.assignmentLoop(ctx) }()
-	go func() { defer loops.Done(); c.healthLoop(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		loops.Wait()
-	})
+	t.Cleanup(cancel)
+	c.startAssignmentLoop(ctx)
+	go c.healthLoop(ctx)
 	return kernel, c, health
 }
 
@@ -157,6 +152,19 @@ func TestPlayersWhoJoinHealthyServersDuringAWriteStayThere(t *testing.T) {
 	}, 10*time.Second, time.Millisecond)
 	for session, server := range placement {
 		require.Equal(t, server, kernel.sendPacket(session))
+	}
+}
+
+func TestTheFirstPlayerAfterTheStartIsRemembered(t *testing.T) {
+	for range 300 {
+		lb := startLoadBalancer(t, 3)
+		session := uuid.New()
+		lb.assignments.Chan <- bpfadapter.Assignment{SessionId: session, BackendId: lb.controller.backends[0].Id}
+		require.Eventually(t, func() bool {
+			lb.controller.mu.Lock()
+			defer lb.controller.mu.Unlock()
+			return len(lb.controller.sessionMap) == 1
+		}, 5*time.Second, time.Millisecond)
 	}
 }
 

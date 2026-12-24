@@ -137,11 +137,10 @@ func (c *Controller) Run(ctx context.Context) error {
 	if err := c.bpfProg.Run(ctx); err != nil {
 		return err
 	}
+	c.startAssignmentLoop(ctx)
 	if err := c.bpfMgr.Run(ctx); err != nil {
 		return err
 	}
-
-	go c.assignmentLoop(ctx)
 
 	if err := c.healthMonitor.Run(ctx); err != nil {
 		return err
@@ -173,10 +172,15 @@ func (c *Controller) Close() error {
 	return errs
 }
 
-func (c *Controller) assignmentLoop(ctx context.Context) {
+func (c *Controller) startAssignmentLoop(ctx context.Context) {
 	ch, cancel := c.bpfMgr.WatchAssignment()
-	defer cancel()
+	go func() {
+		defer cancel()
+		c.assignmentLoop(ctx, ch)
+	}()
+}
 
+func (c *Controller) assignmentLoop(ctx context.Context, ch <-chan types.Assignment) {
 	for {
 		select {
 		case <-ctx.Done():
