@@ -42,6 +42,12 @@ func TestTheSessionOfAFrameOfUDPRustIsReadable(t *testing.T) {
 	assert.Equal(t, exampleSession, session)
 }
 
+func TestTheSessionOfADatagramThatHoldsOnlyTheHeaderIsReadable(t *testing.T) {
+	session, isSession := util.SessionOfDatagram(exampleHeader)
+	assert.True(t, isSession)
+	assert.Equal(t, exampleSession, session)
+}
+
 func TestADatagramWithoutTheWholeHeaderHasNoSession(t *testing.T) {
 	for _, datagram := range [][]byte{
 		nil,
