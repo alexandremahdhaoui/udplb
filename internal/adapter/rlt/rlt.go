@@ -16,6 +16,9 @@
 package rltadapter
 
 import (
+	"bytes"
+	"slices"
+
 	"github.com/alexandremahdhaoui/udplb/internal/types"
 )
 
@@ -83,15 +86,19 @@ func ReverseCoordinatesLookupTable(
 	}
 
 	coord := make([][nCoordinates]uint32, n)
+	indicesByID := make([]uint32, n)
 	for i, b := range availableBackends {
 		coord[i] = b.Coordinates()
+		indicesByID[i] = uint32(i)
 	}
+	slices.SortStableFunc(indicesByID, func(a, b uint32) int {
+		return bytes.Compare(availableBackends[a].Id[:], availableBackends[b].Id[:])
+	})
 
 	prime := m // init prime as m.
 	shouldContinue := true
 	for shouldContinue {
-		// -- for each backend.
-		for i := range n {
+		for _, i := range indicesByID {
 			// for each coordinate of the backend.
 			for j := range nCoordinates {
 				if distribution[i] < 1 {
@@ -118,15 +125,12 @@ func ReverseCoordinatesLookupTable(
 		shouldContinue = shouldContinue && isNotFullyDistributed(distribution)
 	}
 
-	// -- fill remaining
-	var i uint32
-	for k := range unset {
-		if i > n-1 {
-			i = 0
+	var filled uint32
+	for slot := range m {
+		if _, isUnset := unset[slot]; isUnset {
+			out[slot] = indicesByID[filled%n]
+			filled++
 		}
-
-		out[k] = i
-		i++
 	}
 
 	return out
