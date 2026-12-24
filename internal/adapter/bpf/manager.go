@@ -43,65 +43,28 @@ var (
 	ErrDSManagerIsShuttingDown = errors.New("dsManager is shutting down")
 )
 
-// -------------------------------------------------------------------
-// -- DATA STRUCTURE MANAGER
-// -------------------------------------------------------------------
-
-// DataStructureManager is thread-safe and can be gracefully shut down.
-//
-// Please note that closing the DataStructureManager does not close the
-// underlying bpf data structures.
 type DataStructureManager interface {
 	types.Runnable
 
-	// Overwrite existing objects with new objects.
 	SetObjects(
 		backendList []types.Backend,
-		// The items refers to the index of a backend in the backendList.
 		lookupTable []uint32,
-		// The keys refers to a session id.
-		// The values refers to the index of a backend in the backendList.
 		sessionMap map[uuid.UUID]uint32,
 	) error
 
-	// -- Assignment
-
-	// It returns a receiver channel notifying new session assignments
-	// and a cancel func to stop watching.
-	// This function can be called many times.
-	//
-	// The user of WatchAssignment must update their internal representation
-	// of the assignment/session map.
-	//
-	// Please note, there is no point in calling SessionBatchUpdate with
-	// assignments obtained with this method, because the BPF program already
-	// set them to the active map.
 	WatchAssignment() (<-chan types.Assignment, func())
 
-	// -- Session
-
-	// Quickly update keys from the active session map.
-	// NB: To mutate passive maps and trigger a switchover please use SetObjects.
 	BatchUpdateSession(map[uuid.UUID]uint32) error
-	// Quickly delete keys from the active session map.
-	// NB: To mutate passive maps and trigger a switchover please use SetObjects.
 	BatchDeleteSession(...uuid.UUID) error
 }
-
-// -------------------------------------------------------------------
-// -- CONCRETE IMPLEMENTATION
-// -------------------------------------------------------------------
 
 type dsManager struct {
 	ctx     context.Context
 	objs    Objects
 	eventCh chan *event
 
-	// -- multiplexers
-
 	assignmentWatcherMux *util.WatcherMux[types.Assignment]
 
-	// -- mgmt
 	running     bool
 	closed      bool
 	doneCh      chan struct{}
@@ -114,7 +77,7 @@ func NewDataStructureManager(
 	assignmentWatcherMux *util.WatcherMux[types.Assignment],
 ) DataStructureManager {
 	return &dsManager{
-		ctx:                  nil, // must be set when Run is called.
+		ctx:                  nil,
 		objs:                 objs,
 		eventCh:              make(chan *event),
 		running:              false,
@@ -126,10 +89,6 @@ func NewDataStructureManager(
 	}
 }
 
-// -------------------------------------------------------------------
-// -- Run
-// -------------------------------------------------------------------
-
 func (mgr *dsManager) Run(ctx context.Context) error {
 	mgr.mu.Lock()
 	if mgr.running {
@@ -139,13 +98,11 @@ func (mgr *dsManager) Run(ctx context.Context) error {
 	}
 	mgr.mu.Unlock()
 
-	// start subscribing to assignment.
 	assignmentCh, err := mgr.objs.AssignmentFIFO.Subscribe()
 	if err != nil {
 		return err
 	}
 
-	// start loops
 	mgr.mu.Lock()
 	mgr.ctx = ctx
 	mgr.running = true
@@ -156,12 +113,6 @@ func (mgr *dsManager) Run(ctx context.Context) error {
 	return nil
 }
 
-// -------------------------------------------------------------------
-// -- eventLoop
-// -------------------------------------------------------------------
-
-// -- internal events
-
 type eventKind string
 
 const (
@@ -171,24 +122,19 @@ const (
 	eventKindSessionBatchDelete eventKind = "SessionBatchDelete"
 )
 
-// All objects must be set.
 type eventObjects struct {
 	BackendList []udplbBackendSpecT
 	LookupTable []uint32
 	SessionMap  map[uuid.UUID]uint32
 }
 
-// TODO: refactor event using a closure rather than pseudo typed events.
-// - remove kind.
-// - remove set, sessionBatch{Update,Delete}.
-// - add closure f func() error
 type event struct {
 	kind  eventKind
 	errCh chan error
 
 	set                eventObjects
 	sessionBatchUpdate map[uuid.UUID]uint32
-	sessionBatchDelete []uuid.UUID // a list of session id to delete
+	sessionBatchDelete []uuid.UUID
 }
 
 func (e *event) Close() error {
@@ -236,24 +182,12 @@ func newEvent(kind eventKind, v any) (*event, error) {
 	}, nil
 }
 
-// -- eventloop
-
 var (
 	qSize               = 10
-	watchWorkerPoolSize = 3 // events are executed sequentially
+	watchWorkerPoolSize = 3
 )
 
-// This loop ensures that only one goroutine is updating the internal bpf data
-// structures at a time. This synchronization pattern avoids using mutexes. Hence,
-// we do not lock these datastructures, and changes are propagated as quickly as
-// possible.
-//
-// Please note this function must be executed only once. If the struct was gracefully
-// shut down and you want to start it again, then you must initialize another dsManager
-// struct.
 func (mgr *dsManager) eventLoop(assignmentCh <-chan Assignment) {
-	// -- Define 2 worker pools to avoid competition b/w write events and watch.
-
 	eventQ := make(chan func(), qSize)
 	defer close(eventQ)
 	eventDoneCh := util.NewFunctionalWorkerPool(1, eventQ, mgr.terminateCh)
@@ -263,17 +197,13 @@ func (mgr *dsManager) eventLoop(assignmentCh <-chan Assignment) {
 	watchDoneCh := util.NewFunctionalWorkerPool(watchWorkerPoolSize, watchQ, mgr.terminateCh)
 
 	for {
-		// -- mgmt
 		select {
 		default:
 		case <-mgr.terminateCh:
-			// return from the event loop if graceful shutdown signal is received.
 			goto terminate
 		}
 
-		// -- events
 		select {
-		// receive a write event.
 		case e, ok := <-mgr.eventCh:
 			if !ok {
 				go mgr.triggerCloseInternally("internal event channel closed unexpectedly")
@@ -284,7 +214,6 @@ func (mgr *dsManager) eventLoop(assignmentCh <-chan Assignment) {
 				mgr.handleEvent(e)
 			}
 
-		// watch assignments
 		case in, ok := <-assignmentCh:
 			if !ok {
 				go mgr.triggerCloseInternally("FIFO channel closed while watching assignment")
@@ -297,26 +226,20 @@ func (mgr *dsManager) eventLoop(assignmentCh <-chan Assignment) {
 					SessionId: in.SessionId,
 				})
 			}
-		// don't forget to await a termination signal here as well,
-		// otherwise the event loop may hang for ever.
 		case <-mgr.terminateCh:
 			goto terminate
 		}
 	}
 
 terminate:
-	// -- await until worker pools are all done.
 	<-eventDoneCh
 	<-watchDoneCh
 
-	// -- close mux channels after watch-workers are done,
-	//    otherwise workers will send on closed channel.
 	if err := mgr.assignmentWatcherMux.Close(); err != nil {
 		slog.ErrorContext(mgr.ctx, "an error occured while closing DatastructureManager",
 			"err", err.Error())
 	}
 
-	// -- signal this subsystem is done.
 	close(mgr.doneCh)
 }
 
@@ -341,11 +264,7 @@ func (mgr *dsManager) handleEvent(e *event) {
 	}
 }
 
-// -- await event
-
-// await until the operation is done or the manager is terminated.
 func (mgr *dsManager) await(e *event) error {
-	// await until the operation is done or the manager is terminated.
 	select {
 	case err := <-e.errCh:
 		if err != nil {
@@ -361,17 +280,9 @@ func (mgr *dsManager) await(e *event) error {
 	return nil
 }
 
-// -------------------------------------------------------------------
-// -- WATCH ASSIGNMENT
-// -------------------------------------------------------------------
-
 func (mgr *dsManager) WatchAssignment() (<-chan types.Assignment, func()) {
 	return mgr.assignmentWatcherMux.Watch(util.NoFilter)
 }
-
-// -------------------------------------------------------------------
-// -- SESSION BATCH DELETE/UPDATE
-// -------------------------------------------------------------------
 
 func (mgr *dsManager) BatchDeleteSession(batch ...uuid.UUID) error {
 	e, err := newEvent(eventKindSessionBatchDelete, batch)
@@ -411,10 +322,6 @@ func (mgr *dsManager) assignmentBatchUpdate(batch map[uuid.UUID]uint32) error {
 	return nil
 }
 
-// -------------------------------------------------------------------
-// -- Set
-// -------------------------------------------------------------------
-
 func (mgr *dsManager) SetObjects(
 	backendList []types.Backend,
 	lookupTable []uint32,
@@ -437,7 +344,6 @@ func (mgr *dsManager) SetObjects(
 		return flaterrors.Join(err, ErrSettingObjectsDSManager)
 	}
 
-	// send event.
 	mgr.eventCh <- e
 	if err := mgr.await(e); err != nil {
 		return flaterrors.Join(err, ErrSettingObjectsDSManager)
@@ -484,10 +390,6 @@ func transformBackendList(in []types.Backend) (out []udplbBackendSpecT) {
 	return
 }
 
-// -------------------------------------------------------------------
-// -- DoneCloser
-// -------------------------------------------------------------------
-
 func (mgr *dsManager) triggerCloseInternally(reason string) {
 	slog.InfoContext(mgr.ctx, "shutting down DataStructureManager",
 		"reason", reason)
@@ -499,33 +401,26 @@ func (mgr *dsManager) triggerCloseInternally(reason string) {
 
 var closeTimeoutDuration = 5 * time.Second
 
-// Close is idempotent.
-// Close always returns nil.
 func (mgr *dsManager) Close() error {
 	mgr.mu.Lock()
 	defer mgr.mu.Unlock()
 
-	// -- handle errors
 	if !mgr.running {
 		return types.ErrRunnableMustBeRunningToBeClosed
 	} else if mgr.closed {
 		return types.ErrAlreadyClosed
 	}
 
-	// -- Triggers termination of the event loop
 	close(mgr.terminateCh)
 
-	// -- Await graceful termination in timely manner.
 	timeoutCh := time.After(closeTimeoutDuration)
 	select {
 	case <-mgr.doneCh:
 	case <-timeoutCh:
 	}
 
-	// -- Safely close the event channel.
 	close(mgr.eventCh)
 
-	// -- Persist information that the manager is not running anymore.
 	mgr.running = false
 	mgr.closed = true
 
@@ -533,7 +428,6 @@ func (mgr *dsManager) Close() error {
 	return nil
 }
 
-// Done implements DataStructureManager.
 func (mgr *dsManager) Done() <-chan struct{} {
 	return mgr.doneCh
 }

@@ -22,17 +22,8 @@ import (
 
 var WatcherMuxRecommendedBufferSize = 10
 
-/*******************************************************************************
- * New
- *
- ******************************************************************************/
-
 func NewWatcherMux[T any](
-	// channelBufferSize ensures the message multiplexing is performed as fast
-	// as possible. However, it does not reduce risk of deadlocks.
 	channelBufferSize int,
-	// Please choose a dispatchFunc that does not block indefinitely in order to
-	// avoid deadlocks.
 	dispatchFunc WatcherMuxDispatchFunc[T],
 ) *WatcherMux[T] {
 	return &WatcherMux[T]{
@@ -43,12 +34,6 @@ func NewWatcherMux[T any](
 		doneCh:            make(chan struct{}),
 	}
 }
-
-/*******************************************************************************
- * WatcherMux[T any]
- *
- *
- ******************************************************************************/
 
 type FilterFunc func(v any) bool
 
@@ -62,7 +47,7 @@ type watcher[T any] struct {
 }
 
 type WatcherMux[T any] struct {
-	watchers          map[int]*watcher[T] // set of watchers
+	watchers          map[int]*watcher[T]
 	watcherIdCount    int
 	watcherChCapacity int
 
@@ -122,21 +107,14 @@ func (wm *WatcherMux[T]) Close() error {
 	return nil
 }
 
-/*******************************************************************************
- * DispatchFunc[T any]
- *
- ******************************************************************************/
-
 type (
 	WatcherMuxDispatchFunc[T any] func(*WatcherMux[T], T)
 )
 
-// NonBlockingDispatchFunc may drop items if receiver does not read from the
-// channel in a timely manner.
 func NonBlockingDispatchFunc[T any](wm *WatcherMux[T], v T) {
 	for _, w := range wm.getWatcherList() {
 		if w.filter != nil && !w.filter(v) {
-			continue // skip
+			continue
 		}
 		select {
 		case <-w.doneCh:
@@ -146,13 +124,6 @@ func NonBlockingDispatchFunc[T any](wm *WatcherMux[T], v T) {
 	}
 }
 
-// The closure returned by NewDispatchFuncWithTimeout sends to the outgoing channels
-// sequentially. If a channel is full it will block and try to send to it for
-// `timeoutDuration` and move on to the next channel after that duration.
-//
-// This implementation may be very slow but avoids the deadlock scenarios implied
-// by the BlockingDispatchFunc, and potentially reduces the amount of items lost
-// compared to the NonBlockingDispatchFunc.
 func NewDispatchFuncWithTimeout[T any](timeoutDuration time.Duration) WatcherMuxDispatchFunc[T] {
 	return func(w *WatcherMux[T], v T) {
 		for _, w := range w.getWatcherList() {
@@ -161,8 +132,6 @@ func NewDispatchFuncWithTimeout[T any](timeoutDuration time.Duration) WatcherMux
 	}
 }
 
-// Please see internal/util/workerpool.go for more information about the
-// workerPoolQueue parameter.
 func NewDispatchFuncWithTimeoutAndWorkerPool[T any](
 	workerPoolQueue chan<- func(),
 	timeoutDuration time.Duration,
