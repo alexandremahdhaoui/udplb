@@ -31,7 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func buildKernelCodeForThisMachine(t *testing.T) string {
+func directoryWithTheHeadersOfLibbpf(t *testing.T) string {
 	t.Helper()
 	module, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/cilium/ebpf").Output()
 	require.NoError(t, err)
@@ -39,6 +39,26 @@ func buildKernelCodeForThisMachine(t *testing.T) string {
 	include := t.TempDir()
 	headers := filepath.Join(strings.TrimSpace(string(module)), "examples", "headers")
 	require.NoError(t, os.Symlink(headers, filepath.Join(include, "bpf")))
+	return include
+}
+
+func TestTheKernelCodeTakesTheByteOrderOfTheMachineThatBuildsIt(t *testing.T) {
+	include := directoryWithTheHeadersOfLibbpf(t)
+	require.NoError(t, os.Mkdir(filepath.Join(include, "asm"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(include, "asm", "byteorder.h"),
+		[]byte("#include <linux/byteorder/big_endian.h>\n"), 0o600))
+
+	macros, err := exec.Command("gcc", "-w", "-E", "-dM", "-I", include, "-I", filepath.Join(include, "bpf"),
+		"udplb_kern.c").CombinedOutput()
+
+	require.NoError(t, err, string(macros))
+	require.Contains(t, string(macros), "#define __BIG_ENDIAN_BITFIELD")
+	require.NotContains(t, string(macros), "#define __LITTLE_ENDIAN_BITFIELD")
+}
+
+func buildKernelCodeForThisMachine(t *testing.T) string {
+	t.Helper()
+	include := directoryWithTheHeadersOfLibbpf(t)
 
 	program := filepath.Join(t.TempDir(), "kernel_harness")
 	output, err := exec.Command("gcc", "-w", "-I", include, "-I", filepath.Join(include, "bpf"), "-I", ".",

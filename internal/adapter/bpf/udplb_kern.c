@@ -21,7 +21,6 @@
 
 #include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
-#include <linux/byteorder/little_endian.h>
 #include <linux/if_ether.h>
 
 #include "udplb_kern_helpers.c"
