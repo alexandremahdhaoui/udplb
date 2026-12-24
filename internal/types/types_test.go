@@ -18,7 +18,6 @@
 package types
 
 import (
-	"encoding/binary"
 	"net"
 	"os"
 	"testing"
@@ -109,20 +108,11 @@ func TestNewBackend(t *testing.T) {
 		assert.Equal(t, status, b.Status)
 	})
 
-	t.Run("computes coordinates from UUID bytes", func(t *testing.T) {
-		// Use a well-known UUID so we can predict coordinates.
+	t.Run("coordinates are the same numbers on every machine", func(t *testing.T) {
 		id := uuid.MustParse("01020304-0506-0708-090a-0b0c0d0e0f10")
 		b := NewBackend(id, BackendSpec{}, BackendStatus{})
 
-		// The UUID bytes are [1,2,3,4, 5,6,7,8, 9,10,11,12, 13,14,15,16].
-		// Coordinates are 4 uint32 values read via NativeEndian from 4-byte chunks.
-		uuidBytes := id[:]
-		expected := [NCoordinates]uint32{}
-		for i := range NCoordinates {
-			expected[i] = binary.NativeEndian.Uint32(uuidBytes[4*i : 4*(i+1)])
-		}
-
-		assert.Equal(t, expected, b.Coordinates())
+		assert.Equal(t, [NCoordinates]uint32{0x04030201, 0x08070605, 0x0c0b0a09, 0x100f0e0d}, b.Coordinates())
 	})
 
 	t.Run("different UUIDs produce different coordinates", func(t *testing.T) {

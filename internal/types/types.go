@@ -103,7 +103,7 @@ func NewBackend(
 	// -- cache coordinates
 	coordinates := [NCoordinates]uint32{}
 	for i := range NCoordinates {
-		coordinates[i] = binary.NativeEndian.Uint32(h[4*i : 4*(i+1)])
+		coordinates[i] = binary.LittleEndian.Uint32(h[4*i : 4*(i+1)])
 	}
 
 	return &Backend{
