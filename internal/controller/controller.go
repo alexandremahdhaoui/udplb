@@ -63,7 +63,7 @@ type Controller struct {
 
 	// Health monitoring
 	mu            sync.Mutex
-	sessionMap    map[uuid.UUID]uint32
+	sessionMap    map[uuid.UUID]uuid.UUID
 	healthMux     *util.WatcherMux[types.BackendStatusEntry]
 	healthMonitor types.Runnable
 	healthCh      <-chan types.BackendStatusEntry
@@ -136,7 +136,7 @@ func New(config types.Config) (*Controller, error) {
 		lookupTableSize: lookupTableSize,
 		bpfProg:         bpfProg,
 		bpfMgr:          bpfMgr,
-		sessionMap:      make(map[uuid.UUID]uint32),
+		sessionMap:      make(map[uuid.UUID]uuid.UUID),
 		healthMux:       healthMux,
 		healthMonitor:   healthMonitor,
 		healthCh:        healthCh,
@@ -199,9 +199,6 @@ func (c *Controller) Close() error {
 // -- Loops
 // -------------------------------------------------------------------
 
-// assignmentLoop consumes assignment events from the BPF ring buffer
-// and maintains the local sessionMap. Each assignment maps a session
-// UUID to the index of its backend in c.backends.
 func (c *Controller) assignmentLoop(ctx context.Context) {
 	ch, cancel := c.bpfMgr.WatchAssignment()
 	defer cancel()
@@ -215,12 +212,7 @@ func (c *Controller) assignmentLoop(ctx context.Context) {
 				return
 			}
 			c.mu.Lock()
-			for i, b := range c.backends {
-				if b.Id == assignment.BackendId {
-					c.sessionMap[assignment.SessionId] = uint32(i)
-					break
-				}
-			}
+			c.sessionMap[assignment.SessionId] = assignment.BackendId
 			c.mu.Unlock()
 		}
 	}
@@ -259,9 +251,6 @@ func (c *Controller) healthLoop(ctx context.Context) {
 	}
 }
 
-// recomputeAndApply filters available backends, recomputes the RLT,
-// remaps the session map, and calls SetObjects. Must be called with
-// c.mu held.
 func (c *Controller) recomputeAndApply() error {
 	available := filterAvailable(c.backends)
 	if len(available) == 0 {
@@ -271,29 +260,27 @@ func (c *Controller) recomputeAndApply() error {
 
 	lookupTable := rltadapter.ReverseCoordinatesLookupTable(available, c.lookupTableSize)
 
-	newIndexByID := make(map[uuid.UUID]uint32, len(available))
+	kernelIndexByID := make(map[uuid.UUID]uint32, len(available))
 	for i, b := range available {
-		newIndexByID[b.Id] = uint32(i)
+		kernelIndexByID[b.Id] = uint32(i)
 	}
 
-	remapped := make(map[uuid.UUID]uint32, len(c.sessionMap))
-	for sessionID, oldIdx := range c.sessionMap {
-		if oldIdx >= uint32(len(c.backends)) {
+	kernelSessionMap := make(map[uuid.UUID]uint32, len(c.sessionMap))
+	for sessionID, backendID := range c.sessionMap {
+		kernelIndex, isAvailable := kernelIndexByID[backendID]
+		if !isAvailable {
+			delete(c.sessionMap, sessionID)
 			continue
 		}
-		oldBackend := c.backends[oldIdx]
-		if newIdx, ok := newIndexByID[oldBackend.Id]; ok {
-			remapped[sessionID] = newIdx
-		}
+		kernelSessionMap[sessionID] = kernelIndex
 	}
-	c.sessionMap = remapped
 
 	backendValues := make([]types.Backend, len(available))
 	for i, b := range available {
 		backendValues[i] = *b
 	}
 
-	return c.bpfMgr.SetObjects(backendValues, lookupTable, c.sessionMap)
+	return c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap)
 }
 
 // -------------------------------------------------------------------
