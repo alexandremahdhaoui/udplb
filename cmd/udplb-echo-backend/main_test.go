@@ -19,66 +19,12 @@
 package main
 
 import (
-	"encoding/binary"
 	"net"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-func TestParsePacket_Valid(t *testing.T) {
-	sid := uuid.MustParse("01020304-0506-0708-090a-0b0c0d0e0f10")
-
-	pkt := make([]byte, 20)
-	binary.LittleEndian.PutUint32(pkt[0:4], PacketPrefix)
-	copy(pkt[4:20], sid[:])
-
-	parsed, ok := ParsePacket(pkt)
-	require.True(t, ok)
-	assert.Equal(t, sid, parsed)
-}
-
-func TestParsePacket_ValidWithExtraPayload(t *testing.T) {
-	sid := uuid.New()
-
-	pkt := make([]byte, 100)
-	binary.LittleEndian.PutUint32(pkt[0:4], PacketPrefix)
-	copy(pkt[4:20], sid[:])
-	// Extra bytes after the header should not affect parsing.
-
-	parsed, ok := ParsePacket(pkt)
-	require.True(t, ok)
-	assert.Equal(t, sid, parsed)
-}
-
-func TestParsePacket_TooShort(t *testing.T) {
-	// 19 bytes is one short of the minimum.
-	pkt := make([]byte, 19)
-	binary.LittleEndian.PutUint32(pkt[0:4], PacketPrefix)
-
-	_, ok := ParsePacket(pkt)
-	assert.False(t, ok)
-}
-
-func TestParsePacket_EmptyPacket(t *testing.T) {
-	_, ok := ParsePacket(nil)
-	assert.False(t, ok)
-
-	_, ok = ParsePacket([]byte{})
-	assert.False(t, ok)
-}
-
-func TestParsePacket_WrongPrefix(t *testing.T) {
-	sid := uuid.New()
-	pkt := make([]byte, 20)
-	binary.LittleEndian.PutUint32(pkt[0:4], 0xDEADBEEF)
-	copy(pkt[4:20], sid[:])
-
-	_, ok := ParsePacket(pkt)
-	assert.False(t, ok)
-}
 
 func TestStats_Record(t *testing.T) {
 	stats := NewStats()
@@ -106,7 +52,6 @@ func TestStats_Record_NilAddr(t *testing.T) {
 	stats := NewStats()
 	sid := uuid.New()
 
-	// Should not panic with nil address.
 	stats.Record(sid, nil)
 
 	snapshot := stats.Snapshot()

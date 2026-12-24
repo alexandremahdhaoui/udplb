@@ -32,8 +32,7 @@
  *
  ******************************************************************************/
 
-// ["U", "U", "I", "D"] in ASCII.
-#define UDPLB_PACKET_PREFIX (0x55 << 24) + (0x55 << 16) + (0x49 << 8) + 0x44
+#define UDPLB_PACKET_PREFIX_IN_NETWORK_ORDER bpf_htonl(0x55554944)
 
 // udpdata holds the udp prefix and session id stored in the udp datagram.
 // the prefix must be equal to 0x55554944.
@@ -59,7 +58,7 @@ static __always_inline _Bool must_loadbalance(void *data, void *data_end,
 
     // -- Check if IPV4
     // NB: htons stands for "Host to Network Short"
-    if (ethh->h_proto != __constant_htons(ETH_P_IP))
+    if (ethh->h_proto != bpf_htons(ETH_P_IP))
         return 0;
 
     // -- Check iphhdr bounds
@@ -93,7 +92,7 @@ static __always_inline _Bool must_loadbalance(void *data, void *data_end,
     if ((void *)(udpd + 1) > data_end)
         return 0;
 
-    if (udpd->prefix != UDPLB_PACKET_PREFIX)
+    if (udpd->prefix != UDPLB_PACKET_PREFIX_IN_NETWORK_ORDER)
         return 0;
 
     bpf_printk("[MLBDBG] MATCH: daddr=0x%x port=%d", iph->daddr,

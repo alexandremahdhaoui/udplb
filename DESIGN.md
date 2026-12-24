@@ -413,5 +413,6 @@ test:
                  +---------------- ...
 ```
 
-`UDPLB_PACKET_PREFIX` expands to `(0x55 << 24) + (0x55 << 16) + (0x49 << 8) + 0x44`.
+The prefix travels in network byte order, so the first byte is `0x55` and the last byte is `0x44` on every machine.
+The kernel program compares the prefix with `UDPLB_PACKET_PREFIX_IN_NETWORK_ORDER`. Go programs write and read the header with `util.SessionHeader` and `util.SessionOfDatagram`.
 The `udpdata` struct holds `prefix` (__u32) and `session_id` (__u128).

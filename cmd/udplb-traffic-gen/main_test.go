@@ -19,7 +19,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"testing"
 
 	"github.com/google/uuid"
@@ -33,17 +32,8 @@ func TestBuildPacket_Format(t *testing.T) {
 
 	require.Len(t, pkt, 20, "packet must be 4-byte prefix + 16-byte UUID")
 
-	// Verify the 4-byte little-endian prefix matches 0x55554944.
-	prefix := binary.LittleEndian.Uint32(pkt[0:4])
-	assert.Equal(t, uint32(0x55554944), prefix)
+	assert.Equal(t, []byte{0x55, 0x55, 0x49, 0x44}, pkt[:4])
 
-	// Verify the raw prefix bytes: LE representation of 0x55554944 is [0x44, 0x49, 0x55, 0x55].
-	assert.Equal(t, byte(0x44), pkt[0])
-	assert.Equal(t, byte(0x49), pkt[1])
-	assert.Equal(t, byte(0x55), pkt[2])
-	assert.Equal(t, byte(0x55), pkt[3])
-
-	// Verify UUID bytes match.
 	var parsed uuid.UUID
 	copy(parsed[:], pkt[4:20])
 	assert.Equal(t, sid, parsed)
@@ -56,16 +46,12 @@ func TestBuildPacket_WithPayload(t *testing.T) {
 
 	assert.Len(t, pkt, 4+16+payloadSize)
 
-	// Prefix must still be correct.
-	prefix := binary.LittleEndian.Uint32(pkt[0:4])
-	assert.Equal(t, uint32(0x55554944), prefix)
+	assert.Equal(t, []byte{0x55, 0x55, 0x49, 0x44}, pkt[:4])
 
-	// UUID must still be correct.
 	var parsed uuid.UUID
 	copy(parsed[:], pkt[4:20])
 	assert.Equal(t, sid, parsed)
 
-	// Payload bytes must be zeroed.
 	for i := 20; i < len(pkt); i++ {
 		assert.Equal(t, byte(0), pkt[i], "payload byte at offset %d must be zero", i)
 	}

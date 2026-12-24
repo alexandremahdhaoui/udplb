@@ -117,14 +117,7 @@ terminate:
 	close(b.doneCh)
 }
 
-// probePayload is a 20-byte UDPLB-format packet sent to backends.
-// The echo-backend only echoes packets with the correct 4-byte prefix (0x55554944)
-// and at least 20 bytes (prefix + 16-byte UUID). The UUID is zeroed for health probes.
-var probePayload = []byte{
-	0x44, 0x49, 0x55, 0x55, // PacketPrefix 0x55554944 in little-endian
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // UUID bytes 0-7
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // UUID bytes 8-15
-}
+var probePayload = util.SessionHeader(uuid.Nil)
 
 // probe sends a UDP echo probe to the backend and awaits a response.
 // If the backend echoes back within the timeout, it returns StateAvailable.

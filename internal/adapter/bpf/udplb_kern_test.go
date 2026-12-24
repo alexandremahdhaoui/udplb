@@ -56,9 +56,6 @@ var (
 	be2IP  = net.ParseIP("10.0.0.12")
 
 	bePort = uint16(8080)
-
-	// udplbPacketPrefix matches UDPLB_PACKET_PREFIX (0x55554944) in udplb_kern_helpers.c.
-	udplbPacketPrefix = uint32(0x55554944)
 )
 
 // -------------------------------------------------------------------
@@ -140,9 +137,7 @@ func buildPacket(srcMAC, dstMAC net.HardwareAddr, srcIP, dstIP net.IP, srcPort, 
 	binary.BigEndian.PutUint16(udp[4:6], uint16(udpLen+dataLen))
 
 	// -- UDPLB payload
-	data := pkt[ethLen+ipLen+udpLen:]
-	binary.LittleEndian.PutUint32(data[0:4], udplbPacketPrefix)
-	copy(data[4:20], sessionID[:])
+	copy(pkt[ethLen+ipLen+udpLen:], util.SessionHeader(sessionID))
 
 	return pkt
 }

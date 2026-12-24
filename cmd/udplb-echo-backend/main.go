@@ -17,7 +17,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -28,32 +27,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexandremahdhaoui/udplb/internal/util"
 	"github.com/google/uuid"
 )
-
-// PacketPrefix is the 4-byte magic prefix for udplb packets.
-// Must match the traffic generator and BPF program.
-const PacketPrefix uint32 = 0x55554944
-
-// MinPacketSize is the minimum valid packet size: 4-byte prefix + 16-byte UUID.
-const MinPacketSize = 20
-
-// ParsePacket extracts the session UUID from a raw udplb packet.
-// Returns the UUID and true if the packet is valid, or uuid.Nil and false otherwise.
-func ParsePacket(data []byte) (uuid.UUID, bool) {
-	if len(data) < MinPacketSize {
-		return uuid.Nil, false
-	}
-
-	prefix := binary.LittleEndian.Uint32(data[0:4])
-	if prefix != PacketPrefix {
-		return uuid.Nil, false
-	}
-
-	var sid uuid.UUID
-	copy(sid[:], data[4:20])
-	return sid, true
-}
 
 // Stats tracks per-session receive counts and source IPs. Safe for concurrent use.
 type Stats struct {
@@ -167,7 +143,7 @@ func main() {
 				continue
 			}
 
-			sid, ok := ParsePacket(buf[:n])
+			sid, ok := util.SessionOfDatagram(buf[:n])
 			if !ok {
 				continue
 			}

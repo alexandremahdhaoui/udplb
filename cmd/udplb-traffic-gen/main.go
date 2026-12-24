@@ -17,7 +17,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -27,13 +26,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexandremahdhaoui/udplb/internal/util"
 	"github.com/google/uuid"
 )
-
-// PacketPrefix is the 4-byte magic prefix for udplb packets.
-// Matches the BPF definition: (0x55 << 24) + (0x55 << 16) + (0x49 << 8) + 0x44
-// Written in little-endian byte order to match x86/BPF memory layout.
-const PacketPrefix uint32 = 0x55554944
 
 // SessionStats tracks per-session packet counts.
 type SessionStats struct {
@@ -56,12 +51,8 @@ func GenerateSessions(n int) []uuid.UUID {
 	return sessions
 }
 
-// BuildPacket constructs a udplb packet: [4-byte prefix LE][16-byte UUID][optional payload].
 func BuildPacket(sessionID uuid.UUID, payloadSize int) []byte {
-	buf := make([]byte, 4+16+payloadSize)
-	binary.LittleEndian.PutUint32(buf[0:4], PacketPrefix)
-	copy(buf[4:20], sessionID[:])
-	return buf
+	return append(util.SessionHeader(sessionID), make([]byte, payloadSize)...)
 }
 
 func main() {
