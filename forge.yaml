@@ -27,10 +27,11 @@ test:
         - benchmark
         - functional
 
-  - name: lint-licenses
-    runner: forge://generic-test-runner
+  - name: lint-license
+    runner: forge://license-lint
     spec:
-      command: "./hack/ensure-licenses.sh"
+      exclude:
+        - .gitignore
 
   - name: lint
     runner: forge://go-lint

@@ -70,7 +70,7 @@ PR description format:
 | Stage            | Command                       | What it checks                              |
 |------------------|-------------------------------|---------------------------------------------|
 | `lint-tags`      | `forge test run lint-tags`    | Build tag presence on all test files         |
-| `lint-licenses`  | `forge test run lint-licenses`| Apache 2.0 license headers on `.go`/`.c`/`.h` |
+| `lint-license`   | `forge test run lint-license` | LICENSE and the license header of every source file |
 | `lint`           | `forge test run lint`         | golangci-lint                                |
 | `unit`           | `forge test run unit`         | Unit tests                                   |
 | `e2e`            | `forge test run e2e`          | 8 Ubuntu 24.04 VMs via libvirt (testenv-vm)  |
@@ -129,7 +129,7 @@ pkg/
     common/v1alpha1/         Common protobuf definitions
     vmagent/v1alpha1/        VM agent protobuf definitions
 docs/                        eBPF toolchain, ECMP references
-hack/                        Shell scripts (license enforcement)
+hack/                        Shell scripts
 test/
   e2e/                       E2E test definitions
 ```
@@ -156,7 +156,7 @@ test/
 | Stage           | Runner              | What it does                                          |
 |-----------------|---------------------|-------------------------------------------------------|
 | `lint-tags`     | `go-lint-tags`      | Verify every test file has a valid build tag            |
-| `lint-licenses` | `generic-test-runner` | Run `hack/ensure-licenses.sh` to check license headers |
+| `lint-license`  | `license-lint`      | Check LICENSE and the license header of every source file |
 | `lint`          | `go-lint`           | Run golangci-lint                                      |
 | `unit`          | `go-test`           | Run unit tests (`//go:build unit`)                     |
 | `e2e`           | `go-test` + testenv | Provision 8 VMs, run E2E tests (`//go:build e2e`)     |
@@ -221,12 +221,12 @@ Run `forge docs-list` for available engines. See [forge documentation](https://g
 ## What conventions must I follow?
 
 - **Build tags**: every Go test file requires one of `unit`, `integration`, `e2e`, `benchmark`, or `functional`. The `lint-tags` stage enforces this.
-- **License headers**: every `.go`, `.c`, and `.h` file requires the Apache 2.0 header with `Copyright <year> Alexandre Mahdhaoui`. Generated files (`zz_generated_*`) are exempt. The `lint-licenses` stage enforces this.
+- **License headers**: every source file requires the Apache 2.0 header with `Copyright <year> Alexandre Mahdhaoui`. Generated files and files below a `testdata` directory are exempt, so own C code never belongs below `testdata`. The `lint-license` stage enforces this.
 - **Generated files**: never edit `zz_generated_*` files. Run `forge build generate-all` to regenerate.
 - **Formatting**: run `forge build format` before committing. The `lint` stage catches style violations.
 - **eBPF C code**: source lives in `internal/adapter/bpf/`. Compile with `forge build generate-bpf`. See [docs/ebpf.md](./docs/ebpf.md).
 - **Protobuf**: `.proto` files live in `pkg/apis/`. Compile with `forge build generate-protobuf`.
-- **Linting**: all lint stages must pass before merge. Run `forge test run lint-tags && forge test run lint-licenses && forge test run lint` to check locally.
+- **Linting**: all lint stages must pass before merge. Run `forge test run lint-tags && forge test run lint-license && forge test run lint` to check locally.
 
 ## License
 

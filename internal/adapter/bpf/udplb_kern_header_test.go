@@ -62,7 +62,7 @@ func buildKernelCodeForThisMachine(t *testing.T) string {
 
 	program := filepath.Join(t.TempDir(), "kernel_harness")
 	output, err := exec.Command("gcc", "-w", "-I", include, "-I", filepath.Join(include, "bpf"), "-I", ".",
-		filepath.Join("testdata", "kernel_harness.c"), "-o", program).CombinedOutput()
+		filepath.Join("kernelharness", "kernel_harness.c"), "-o", program).CombinedOutput()
 	require.NoError(t, err, string(output))
 	return program
 }
