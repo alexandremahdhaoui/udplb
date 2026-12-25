@@ -102,7 +102,7 @@ forge test run e2e <testID>         # Run tests against existing environment
 forge test delete-env e2e <testID>  # Clean up when done
 ```
 
-`virt-customize` builds the VM image as your normal user and needs a Linux kernel that your user can read. testenv-vm refuses by name when it finds none.
+`virt-customize` builds the VM image as your normal user and needs a Linux kernel that your user can read. testenv-vm stops with an error when it finds none.
 
 Ubuntu lets only root read the kernel. Run this command once, and again after an update installs a new kernel:
 
