@@ -64,24 +64,30 @@ func (k *kernelWithJoins) SetObjects(servers []types.Backend, lookup []uint32, s
 func (k *kernelWithJoins) sendPacket(session uuid.UUID) (server uuid.UUID) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	index, isKnown := k.active.sessions[session]
+	index, isKnown := k.active.indexOf(session)
 	if !isKnown {
-		var hash uint32
-		for _, octet := range session {
-			hash = uint32(int32(int8(octet))) + (hash << 6) + (hash << 16) - hash
-		}
-		index = k.active.lookup[hash%uint32(len(k.active.lookup))]
 		k.active.sessions[session] = index
 		k.reports <- types.Assignment{SessionId: session, BackendId: k.active.servers[index].Id}
 	}
 	return k.active.servers[index].Id
 }
 
-func (k *kernelWithJoins) knows(session uuid.UUID) bool {
+func (k *kernelWithJoins) wouldSendTo(session uuid.UUID) (server uuid.UUID) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	_, isKnown := k.active.sessions[session]
-	return isKnown
+	index, _ := k.active.indexOf(session)
+	return k.active.servers[index].Id
+}
+
+func (t kernelTables) indexOf(session uuid.UUID) (index uint32, isKnown bool) {
+	if index, isKnown = t.sessions[session]; isKnown {
+		return index, true
+	}
+	var hash uint32
+	for _, octet := range session {
+		hash = uint32(int32(int8(octet))) + (hash << 6) + (hash << 16) - hash
+	}
+	return t.lookup[hash%uint32(len(t.lookup))], false
 }
 
 func (k *kernelWithJoins) writeCount() int {
@@ -143,12 +149,14 @@ func TestPlayersWhoJoinHealthyServersDuringAWriteStayThere(t *testing.T) {
 	require.NotEmpty(t, placement)
 
 	require.Eventually(t, func() bool {
-		for session := range placement {
-			if !kernel.knows(session) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for session, server := range placement {
+			if c.sessionMap[session] != server || kernel.wouldSendTo(session) != server {
 				return false
 			}
 		}
-		return true
+		return kernel.writeCount() > 1
 	}, 10*time.Second, time.Millisecond)
 	for session, server := range placement {
 		require.Equal(t, server, kernel.sendPacket(session))
