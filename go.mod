@@ -17,7 +17,7 @@ module github.com/alexandremahdhaoui/udplb
 go 1.24.1
 
 require (
-	github.com/alexandremahdhaoui/ebpfstruct v0.3.0
+	github.com/alexandremahdhaoui/ebpfstruct v0.3.1-0.20261225000052-5240d35f305d
 	github.com/alexandremahdhaoui/tooling v0.1.4
 	github.com/cilium/ebpf v0.18.0
 	github.com/google/uuid v1.6.0
