@@ -47,6 +47,7 @@ const (
 
 	VIPPort     = 12345
 	BackendPort = 8080
+	UDPTestPort = 12345
 )
 
 type TestenvConfig struct {

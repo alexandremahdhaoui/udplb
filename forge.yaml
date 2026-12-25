@@ -119,10 +119,6 @@ engines:
   - alias: e2e-testenv
     type: testenv
     testenv:
-      - engine: forge://testenv-stub
-        spec:
-          udpTestPort: '{{ allocateOpenPort "0.0.0.0" "udplb-e2e-udp" 10000 32767 }}'
-
       - engine: forge://github.com/alexandremahdhaoui/testenv-vm/cmd/testenv-vm@v0.16.0
         deferTemplates: true
         spec:
