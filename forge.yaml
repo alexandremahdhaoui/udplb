@@ -123,7 +123,7 @@ engines:
         spec:
           udpTestPort: '{{ allocateOpenPort "0.0.0.0" "udplb-e2e-udp" 10000 32767 }}'
 
-      - engine: forge://github.com/alexandremahdhaoui/testenv-vm/cmd/testenv-vm@v0.15.1-0.20261225001835-ba5f3cfa77ef
+      - engine: forge://github.com/alexandremahdhaoui/testenv-vm/cmd/testenv-vm@v0.15.1-0.20261225004009-debe2b702792
         deferTemplates: true
         spec:
           images:
@@ -139,7 +139,7 @@ engines:
                     - tcpdump
           providers:
             - name: libvirt
-              engine: go://github.com/alexandremahdhaoui/testenv-vm/cmd/providers/testenv-vm-provider-libvirt@v0.15.1-0.20261225001835-ba5f3cfa77ef
+              engine: go://github.com/alexandremahdhaoui/testenv-vm/cmd/providers/testenv-vm-provider-libvirt@v0.15.1-0.20261225004009-debe2b702792
               default: true
 
           keys:
