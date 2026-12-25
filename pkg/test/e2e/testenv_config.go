@@ -26,14 +26,10 @@ import (
 	"strings"
 )
 
-// ErrEnvVarNotSet indicates a required testenv environment variable is not set.
 var ErrEnvVarNotSet = errors.New("testenv environment variable not set")
 
-// ErrStateFileNotFound indicates the testenv-vm state file was not found.
 var ErrStateFileNotFound = errors.New("testenv-vm state file not found")
 
-// Default static IPs assigned via cloud-init networkConfig in forge.yaml.
-// 8-VM topology: router + client + 3 LBs + 3 backends on flat L2 (10.100.0.0/24).
 const (
 	defaultRouterIP = "10.100.0.2"
 	defaultClientIP = "10.100.0.100"
@@ -45,42 +41,28 @@ const (
 	defaultBE2IP    = "10.100.0.22"
 	defaultBridgeIP = "10.100.0.1"
 
-	// defaultVIPSuffix is the last octet of the VIP address within the subnet.
 	defaultVIPSuffix = "200"
-	// VIPPort is the UDP port for the VIP service.
-	VIPPort = 12345
-	// BackendPort is the UDP port for echo backends.
+
+	stateDirFromTestPackage = "../../.forge/testenv-vm/state"
+
+	VIPPort     = 12345
 	BackendPort = 8080
 )
 
-// TestenvConfig holds configuration from testenv-vm environment variables.
-// Maps to the 8-VM topology defined in forge.yaml engines section.
 type TestenvConfig struct {
-	// RouterIP is the IP of the FRR BGP router. Env: TESTENV_VM_ROUTER_IP, fallback "10.100.0.2".
-	RouterIP string
-	// ClientIP is the IP of the traffic generator client. Env: TESTENV_VM_CLIENT_IP, fallback "10.100.0.100".
-	ClientIP string
-	// LB0IP is the IP of lb-0. Env: TESTENV_VM_LB_0_IP, fallback "10.100.0.10".
-	LB0IP string
-	// LB1IP is the IP of lb-1. Env: TESTENV_VM_LB_1_IP, fallback "10.100.0.11".
-	LB1IP string
-	// LB2IP is the IP of lb-2. Env: TESTENV_VM_LB_2_IP, fallback "10.100.0.12".
-	LB2IP string
-	// BE0IP is the IP of be-0. Env: TESTENV_VM_BE_0_IP, fallback "10.100.0.20".
-	BE0IP string
-	// BE1IP is the IP of be-1. Env: TESTENV_VM_BE_1_IP, fallback "10.100.0.21".
-	BE1IP string
-	// BE2IP is the IP of be-2. Env: TESTENV_VM_BE_2_IP, fallback "10.100.0.22".
-	BE2IP string
-	// SSHKeyPath is the path to the SSH private key. Env: TESTENV_KEY_VMSSH_PRIVATE_PATH.
+	RouterIP   string
+	ClientIP   string
+	LB0IP      string
+	LB1IP      string
+	LB2IP      string
+	BE0IP      string
+	BE1IP      string
+	BE2IP      string
 	SSHKeyPath string
-	// BridgeIP is the IP of the bridge network. Env: TESTENV_NETWORK_UDPLBNET_IP, fallback "10.100.0.1".
-	BridgeIP string
-	// VIP is the virtual IP address announced by LBs via BGP, derived from BridgeIP subnet.
-	VIP string
+	BridgeIP   string
+	VIP        string
 }
 
-// computeVIP derives the VIP address from the bridge IP by replacing the last octet with defaultVIPSuffix.
 func computeVIP(bridgeIP string) string {
 	parts := strings.Split(bridgeIP, ".")
 	if len(parts) == 4 {
@@ -89,7 +71,6 @@ func computeVIP(bridgeIP string) string {
 	return "10.100.0." + defaultVIPSuffix
 }
 
-// testenvVMState represents the structure of the testenv-vm state file.
 type testenvVMState struct {
 	ID        string `json:"id"`
 	Stage     string `json:"stage"`
@@ -116,9 +97,6 @@ type testenvVMState struct {
 	} `json:"resources"`
 }
 
-// LoadTestenvConfig loads configuration from testenv-vm environment variables.
-// If environment variables are not set, it falls back to reading the testenv-vm state file.
-// Returns error if configuration cannot be loaded from either source.
 func LoadTestenvConfig() (*TestenvConfig, error) {
 	cfg, envErr := loadFromEnv()
 	if envErr == nil {
@@ -133,12 +111,10 @@ func LoadTestenvConfig() (*TestenvConfig, error) {
 	return nil, errors.Join(envErr, stateErr)
 }
 
-// loadFromEnv loads configuration from environment variables.
 func loadFromEnv() (*TestenvConfig, error) {
 	cfg := &TestenvConfig{}
 	var missing []string
 
-	// SSH key is required.
 	cfg.SSHKeyPath = os.Getenv("TESTENV_KEY_VMSSH_PRIVATE_PATH")
 	if cfg.SSHKeyPath == "" {
 		missing = append(missing, "TESTENV_KEY_VMSSH_PRIVATE_PATH")
@@ -149,7 +125,6 @@ func loadFromEnv() (*TestenvConfig, error) {
 			errors.New("missing: "+strings.Join(missing, ", ")))
 	}
 
-	// VM IPs: use env var if set, otherwise fall back to static cloud-init IPs.
 	cfg.RouterIP = os.Getenv("TESTENV_VM_ROUTER_IP")
 	if cfg.RouterIP == "" {
 		cfg.RouterIP = defaultRouterIP
@@ -190,23 +165,20 @@ func loadFromEnv() (*TestenvConfig, error) {
 		cfg.BE2IP = defaultBE2IP
 	}
 
-	// Bridge IP: use env var if set, otherwise fall back to default.
 	cfg.BridgeIP = os.Getenv("TESTENV_NETWORK_UDPLBNET_IP")
 	if cfg.BridgeIP == "" {
 		cfg.BridgeIP = defaultBridgeIP
 	}
 
-	// Derive VIP from bridge IP subnet.
 	cfg.VIP = computeVIP(cfg.BridgeIP)
 
 	return cfg, nil
 }
 
-// loadFromStateFile loads configuration from the testenv-vm state file.
 func loadFromStateFile() (*TestenvConfig, error) {
 	stateDir := os.Getenv("TESTENV_VM_STATE_DIR")
 	if stateDir == "" {
-		stateDir = "/tmp/udplb-testenv-vm"
+		stateDir = stateDirFromTestPackage
 	}
 
 	stateFilesDir := filepath.Join(stateDir, "state")
@@ -215,7 +187,6 @@ func loadFromStateFile() (*TestenvConfig, error) {
 		return nil, errors.Join(ErrStateFileNotFound, err)
 	}
 
-	// Find a state file for e2e stage with status "ready".
 	var stateFile string
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), "testenv-") || !strings.HasSuffix(entry.Name(), ".json") {
@@ -255,7 +226,6 @@ func loadFromStateFile() (*TestenvConfig, error) {
 	}
 
 	cfg := &TestenvConfig{
-		// Use static cloud-init IPs as defaults.
 		RouterIP: defaultRouterIP,
 		ClientIP: defaultClientIP,
 		LB0IP:    defaultLB0IP,
@@ -267,30 +237,24 @@ func loadFromStateFile() (*TestenvConfig, error) {
 		BridgeIP: defaultBridgeIP,
 	}
 
-	// Extract SSH key path from state.
 	if keyState, ok := state.Resources.Keys["VmSsh"]; ok {
 		cfg.SSHKeyPath = keyState.State.PrivateKeyPath
 	}
 
-	// Extract network IP from state.
 	if netState, ok := state.Resources.Networks["UdplbNet"]; ok {
 		cfg.BridgeIP = netState.State.IP
 	}
 
-	// Validate that SSH key path was found.
 	if cfg.SSHKeyPath == "" {
 		return nil, errors.Join(ErrStateFileNotFound,
 			errors.New("SSH key path not found in state file"))
 	}
 
-	// Derive VIP from bridge IP subnet.
 	cfg.VIP = computeVIP(cfg.BridgeIP)
 
 	return cfg, nil
 }
 
-// MustLoadTestenvConfig loads configuration or panics.
-// Use in tests where missing config should fail the test.
 func MustLoadTestenvConfig() *TestenvConfig {
 	cfg, err := LoadTestenvConfig()
 	if err != nil {

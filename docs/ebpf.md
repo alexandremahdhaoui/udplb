@@ -18,6 +18,14 @@ sudo apt-get install clang libbpf-dev linux-headers-$(uname -r)
 Go 1.22+ is required. The `bpf2go` tool installs automatically during the
 forge build step.
 
+Ubuntu and Debian keep `asm/types.h` in a directory of the processor type, and
+clang does not search this directory for eBPF programs. Name the directory in
+`.envrc` when the build does not find `asm/types.h`:
+
+```shell
+export C_INCLUDE_PATH=/usr/include/x86_64-linux-gnu
+```
+
 ## Build
 
 Generate Go bindings from the eBPF C source:

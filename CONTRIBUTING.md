@@ -7,7 +7,7 @@
 ```shell
 git clone https://github.com/alexandremahdhaoui/udplb.git
 cd udplb
-sudo apt-get install clang libbpf-dev linux-headers-$(uname -r)
+sudo apt-get install clang libbpf-dev protobuf-compiler linux-headers-$(uname -r)
 forge build generate-all
 forge build udplb
 forge test-all
@@ -88,19 +88,21 @@ Use `forge test run unit` and `forge test run lint` for fast iteration during de
 E2E tests provision 8 VMs (1 router, 1 client, 3 LBs, 3 backends) on a flat L2 network (`10.100.0.0/24`) with BGP ECMP routing. They require libvirt and [testenv-vm](https://github.com/alexandremahdhaoui/testenv-vm). See [docs/deployment.md](./docs/deployment.md) for the network topology.
 
 ```shell
-forge test-create e2e           # Provision VMs without running tests
-forge test-list e2e             # List active test environments
-forge test-get e2e <testID>     # Inspect a test environment (files, env vars, metadata)
-forge test-delete e2e <testID>  # Tear down VMs and clean up
+forge test create-env e2e           # Provision VMs without running tests
+forge test list-env e2e             # List active test environments
+forge test get-env e2e <testID>     # Inspect a test environment (files, env vars, metadata)
+forge test delete-env e2e <testID>  # Tear down VMs and clean up
 ```
 
 Create a test environment to iterate on E2E tests without reprovisioning:
 
 ```shell
-forge test-create e2e                  # Provision once
-forge test run e2e --testID <testID>   # Run tests against existing environment
-forge test-delete e2e <testID>         # Clean up when done
+forge test create-env e2e           # Provision once
+forge test run e2e <testID>         # Run tests against existing environment
+forge test delete-env e2e <testID>  # Clean up when done
 ```
+
+`virt-customize` builds the VM image and needs a kernel that your user can read. Ubuntu lets only root read `/boot/vmlinuz-*`, and WSL has no kernel there. Unpack the packages `linux-image-<version>` and `linux-modules-<version>` into a directory, then name them in `.envrc` with `SUPERMIN_KERNEL`, `SUPERMIN_KERNEL_VERSION` and `SUPERMIN_MODULES`.
 
 ## How is the project structured?
 
@@ -200,7 +202,7 @@ build:
   - name: my-target
     src: ./path/to/source
     dest: ./path/to/output
-    engine: go://go-build       # Or go://generic-builder, go://go-gen-bpf, etc.
+    engine: forge://go-build
     spec:
       env:
         CGO_ENABLED: "0"
@@ -211,7 +213,7 @@ Add a test stage:
 ```yaml
 test:
   - name: my-stage
-    runner: go://go-test        # Or go://go-lint, go://generic-test-runner
+    runner: forge://go-test
 ```
 
 Run `forge docs-list` for available engines. See [forge documentation](https://github.com/alexandremahdhaoui/forge) for engine-specific configuration.

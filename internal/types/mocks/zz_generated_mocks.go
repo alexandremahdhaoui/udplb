@@ -153,7 +153,7 @@ type MockWAL_Propose_Call[T any] struct {
 
 // Propose is a helper method to define mock.On call
 //   - proposal types.WALEntry[T]
-func (_e *MockWAL_Expecter[T]) Propose(proposal interface{}) *MockWAL_Propose_Call[T] {
+func (_e *MockWAL_Expecter[T]) Propose(proposal any) *MockWAL_Propose_Call[T] {
 	return &MockWAL_Propose_Call[T]{Call: _e.mock.On("Propose", proposal)}
 }
 
@@ -204,7 +204,7 @@ type MockWAL_Run_Call[T any] struct {
 
 // Run is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockWAL_Expecter[T]) Run(ctx interface{}) *MockWAL_Run_Call[T] {
+func (_e *MockWAL_Expecter[T]) Run(ctx any) *MockWAL_Run_Call[T] {
 	return &MockWAL_Run_Call[T]{Call: _e.mock.On("Run", ctx)}
 }
 
@@ -620,7 +620,7 @@ type MockCluster_Run_Call[T any] struct {
 
 // Run is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockCluster_Expecter[T]) Run(ctx interface{}) *MockCluster_Run_Call[T] {
+func (_e *MockCluster_Expecter[T]) Run(ctx any) *MockCluster_Run_Call[T] {
 	return &MockCluster_Run_Call[T]{Call: _e.mock.On("Run", ctx)}
 }
 
@@ -671,7 +671,7 @@ type MockCluster_Send_Call[T any] struct {
 
 // Send is a helper method to define mock.On call
 //   - ch <-chan T
-func (_e *MockCluster_Expecter[T]) Send(ch interface{}) *MockCluster_Send_Call[T] {
+func (_e *MockCluster_Expecter[T]) Send(ch any) *MockCluster_Send_Call[T] {
 	return &MockCluster_Send_Call[T]{Call: _e.mock.On("Send", ch)}
 }
 

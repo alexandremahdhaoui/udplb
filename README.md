@@ -29,7 +29,7 @@
 
 ## How do I run UDPLB?
 
-Prerequisites: Go 1.22+, clang, libbpf-dev, linux-headers, [forge](https://github.com/alexandremahdhaoui/forge).
+Prerequisites: Go 1.22+, clang, libbpf-dev, protobuf-compiler, linux-headers, [forge](https://github.com/alexandremahdhaoui/forge).
 
 ```shell
 forge build udplb
@@ -172,7 +172,7 @@ backends:
 Install system dependencies:
 
 ```shell
-sudo apt-get install clang libbpf-dev linux-headers-$(uname -r)
+sudo apt-get install clang libbpf-dev protobuf-compiler linux-headers-$(uname -r)
 ```
 
 Requires Go 1.22 or later.
