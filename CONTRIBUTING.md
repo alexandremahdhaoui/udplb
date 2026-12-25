@@ -102,7 +102,19 @@ forge test run e2e <testID>         # Run tests against existing environment
 forge test delete-env e2e <testID>  # Clean up when done
 ```
 
-`virt-customize` builds the VM image and needs a kernel that your user can read. Ubuntu lets only root read `/boot/vmlinuz-*`, and WSL has no kernel there. Unpack the packages `linux-image-<version>` and `linux-modules-<version>` into a directory, then name them in `.envrc` with `SUPERMIN_KERNEL`, `SUPERMIN_KERNEL_VERSION` and `SUPERMIN_MODULES`.
+`virt-customize` builds the VM image as your normal user and needs a Linux kernel that your user can read. testenv-vm refuses by name when it finds none.
+
+Ubuntu lets only root read the kernel. Run this command once, and again after an update installs a new kernel:
+
+```shell
+sudo chmod 0644 /boot/vmlinuz-*
+```
+
+WSL has no kernel in `/boot`. Run this command once on WSL:
+
+```shell
+sudo apt-get install --yes --no-install-recommends linux-image-virtual && sudo chmod 0644 /boot/vmlinuz-*
+```
 
 ## How is the project structured?
 
