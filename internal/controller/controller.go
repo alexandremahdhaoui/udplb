@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"sync"
 	"time"
@@ -40,6 +41,9 @@ var (
 const (
 	defaultProbeInterval = 5 * time.Second
 	defaultProbeTimeout  = 2 * time.Second
+
+	shortestRetryWait = 5 * time.Millisecond
+	longestRetryWait  = time.Second
 )
 
 type Controller struct {
@@ -51,12 +55,15 @@ type Controller struct {
 	bpfProg types.Runnable
 	bpfMgr  bpfadapter.DataStructureManager
 
-	mu            sync.Mutex
-	sessionMap    map[uuid.UUID]uuid.UUID
-	healthMux     *util.WatcherMux[types.BackendStatusEntry]
-	healthMonitor types.Runnable
-	healthCh      <-chan types.BackendStatusEntry
-	healthCancel  func()
+	mu                sync.Mutex
+	sessionMap        map[uuid.UUID]uuid.UUID
+	lookupTable       []uint32
+	kernelIndexByID   map[uuid.UUID]uint32
+	misplacedSessions chan struct{}
+	healthMux         *util.WatcherMux[types.BackendStatusEntry]
+	healthMonitor     types.Runnable
+	healthCh          <-chan types.BackendStatusEntry
+	healthCancel      func()
 }
 
 func New(config types.Config) (*Controller, error) {
@@ -112,16 +119,17 @@ func New(config types.Config) (*Controller, error) {
 	}
 
 	return &Controller{
-		config:          config,
-		backends:        backends,
-		lookupTableSize: lookupTableSize,
-		bpfProg:         bpfProg,
-		bpfMgr:          bpfMgr,
-		sessionMap:      make(map[uuid.UUID]uuid.UUID),
-		healthMux:       healthMux,
-		healthMonitor:   healthMonitor,
-		healthCh:        healthCh,
-		healthCancel:    healthCancel,
+		config:            config,
+		backends:          backends,
+		lookupTableSize:   lookupTableSize,
+		bpfProg:           bpfProg,
+		bpfMgr:            bpfMgr,
+		sessionMap:        make(map[uuid.UUID]uuid.UUID),
+		misplacedSessions: make(chan struct{}, 1),
+		healthMux:         healthMux,
+		healthMonitor:     healthMonitor,
+		healthCh:          healthCh,
+		healthCancel:      healthCancel,
 	}, nil
 }
 
@@ -129,11 +137,10 @@ func (c *Controller) Run(ctx context.Context) error {
 	if err := c.bpfProg.Run(ctx); err != nil {
 		return err
 	}
+	c.startAssignmentLoop(ctx)
 	if err := c.bpfMgr.Run(ctx); err != nil {
 		return err
 	}
-
-	go c.assignmentLoop(ctx)
 
 	if err := c.healthMonitor.Run(ctx); err != nil {
 		return err
@@ -165,10 +172,15 @@ func (c *Controller) Close() error {
 	return errs
 }
 
-func (c *Controller) assignmentLoop(ctx context.Context) {
+func (c *Controller) startAssignmentLoop(ctx context.Context) {
 	ch, cancel := c.bpfMgr.WatchAssignment()
-	defer cancel()
+	go func() {
+		defer cancel()
+		c.assignmentLoop(ctx, ch)
+	}()
+}
 
+func (c *Controller) assignmentLoop(ctx context.Context, ch <-chan types.Assignment) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -177,42 +189,87 @@ func (c *Controller) assignmentLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
-			c.mu.Lock()
-			c.sessionMap[assignment.SessionId] = assignment.BackendId
-			c.mu.Unlock()
+			if c.rememberSession(assignment) {
+				select {
+				case c.misplacedSessions <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 }
 
+func (c *Controller) rememberSession(assignment types.Assignment) (isMisplaced bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	kernelIndex, isInTheKernel := c.kernelIndexByID[c.sessionMap[assignment.SessionId]]
+	if !isInTheKernel {
+		c.sessionMap[assignment.SessionId] = assignment.BackendId
+		kernelIndex, isInTheKernel = c.kernelIndexByID[assignment.BackendId]
+	}
+	return isInTheKernel &&
+		c.lookupTable[kernelHash(assignment.SessionId)%c.lookupTableSize] != kernelIndex
+}
+
+func kernelHash(session uuid.UUID) (hash uint32) {
+	for _, octet := range session {
+		hash = uint32(int32(int8(octet))) + (hash << 6) + (hash << 16) - hash
+	}
+	return hash
+}
+
 func (c *Controller) healthLoop(ctx context.Context) {
+	var retry <-chan time.Time
+	wait := shortestRetryWait
+
 	for {
+		var entry types.BackendStatusEntry
+		needsWrite := false
 		select {
 		case <-ctx.Done():
 			return
-		case entry, ok := <-c.healthCh:
+		case <-retry:
+			needsWrite = true
+		case <-c.misplacedSessions:
+			needsWrite = retry == nil
+		case received, ok := <-c.healthCh:
 			if !ok {
 				return
 			}
-			c.mu.Lock()
-			var changed bool
-			for _, b := range c.backends {
-				if b.Id == entry.BackendId {
-					if b.Status.State != entry.State {
-						b.Status.State = entry.State
-						changed = true
-					}
-					break
-				}
-			}
-			if changed {
-				if err := c.recomputeAndApply(); err != nil {
-					slog.ErrorContext(ctx, "failed to recompute and apply after health change",
-						"err", err.Error())
-				}
-			}
-			c.mu.Unlock()
+			entry = received
+		}
+
+		c.mu.Lock()
+		needsWrite = c.setState(entry) || needsWrite
+		var err error
+		if needsWrite {
+			err = c.recomputeAndApply()
+		}
+		c.mu.Unlock()
+
+		if !needsWrite {
+			continue
+		}
+		if err == nil {
+			retry, wait = nil, shortestRetryWait
+			continue
+		}
+		slog.ErrorContext(ctx, "failed to write the backends to the kernel",
+			"err", err.Error(), "retry_in", wait)
+		retry = time.After(wait)
+		wait = min(2*wait, longestRetryWait)
+	}
+}
+
+func (c *Controller) setState(entry types.BackendStatusEntry) (isChanged bool) {
+	for _, b := range c.backends {
+		if b.Id == entry.BackendId && b.Status.State != entry.State {
+			b.Status.State = entry.State
+			return true
 		}
 	}
+	return false
 }
 
 func (c *Controller) recomputeAndApply() error {
@@ -232,11 +289,9 @@ func (c *Controller) recomputeAndApply() error {
 	kernelSessionMap := make(map[uuid.UUID]uint32, len(c.sessionMap))
 	for sessionID, backendID := range c.sessionMap {
 		kernelIndex, isAvailable := kernelIndexByID[backendID]
-		if !isAvailable {
-			delete(c.sessionMap, sessionID)
-			continue
+		if isAvailable {
+			kernelSessionMap[sessionID] = kernelIndex
 		}
-		kernelSessionMap[sessionID] = kernelIndex
 	}
 
 	backendValues := make([]types.Backend, len(available))
@@ -244,7 +299,16 @@ func (c *Controller) recomputeAndApply() error {
 		backendValues[i] = *b
 	}
 
-	return c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap)
+	if err := c.bpfMgr.SetObjects(backendValues, lookupTable, kernelSessionMap); err != nil {
+		return err
+	}
+	c.lookupTable, c.kernelIndexByID = lookupTable, kernelIndexByID
+
+	maps.DeleteFunc(c.sessionMap, func(sessionID, _ uuid.UUID) bool {
+		_, isInTheKernel := kernelSessionMap[sessionID]
+		return !isInTheKernel
+	})
+	return nil
 }
 
 func buildBackends(config types.Config) ([]*types.Backend, error) {

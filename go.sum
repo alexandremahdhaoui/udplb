@@ -1,5 +1,7 @@
 github.com/alexandremahdhaoui/ebpfstruct v0.3.0 h1:0d5nkbgzCCbIVVlAzJakcaXW1mmAFv2RQf7fL9qcryM=
 github.com/alexandremahdhaoui/ebpfstruct v0.3.0/go.mod h1:1ZvxEf8Q4sY42s/e8bZh2A04gqHSb2yG9Bf6IiJ2dyY=
+github.com/alexandremahdhaoui/ebpfstruct v0.3.1-0.20261225000052-5240d35f305d h1:gc3mCpPOJ23yeEtnPiV+9SpLA1nMmMyERHGdnle9KXM=
+github.com/alexandremahdhaoui/ebpfstruct v0.3.1-0.20261225000052-5240d35f305d/go.mod h1:OsSjwQqsc0KjpsVys4UxcBpmqyvQrq7ScVYJqz4dygQ=
 github.com/alexandremahdhaoui/tooling v0.1.4 h1:9M6iC9Y0B+x3n2dUUPpIqIblonMTcC0TYj0FzbwLWMs=
 github.com/alexandremahdhaoui/tooling v0.1.4/go.mod h1:GEUwT0QqKs0xxZxXa+kvwwLrfsNgy7GBpckJTCUvrug=
 github.com/cilium/ebpf v0.18.0 h1:OsSwqS4y+gQHxaKgg2U/+Fev834kdnsQbtzRnbVC6Gs=

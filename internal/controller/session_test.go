@@ -99,7 +99,7 @@ func startLoadBalancer(t *testing.T, backendCount int) *loadBalancer {
 	require.NoError(t, lb.controller.recomputeAndApply())
 	lb.controller.mu.Unlock()
 
-	go lb.controller.assignmentLoop(ctx)
+	lb.controller.startAssignmentLoop(ctx)
 	go lb.controller.healthLoop(ctx)
 	return lb
 }

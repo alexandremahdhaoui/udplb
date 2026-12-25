@@ -22,17 +22,8 @@ import (
 
 var WatcherMuxRecommendedBufferSize = 10
 
-/*******************************************************************************
- * New
- *
- ******************************************************************************/
-
 func NewWatcherMux[T any](
-	// channelBufferSize ensures the message multiplexing is performed as fast
-	// as possible. However, it does not reduce risk of deadlocks.
 	channelBufferSize int,
-	// Please choose a dispatchFunc that does not block indefinitely in order to
-	// avoid deadlocks.
 	dispatchFunc WatcherMuxDispatchFunc[T],
 ) *WatcherMux[T] {
 	return &WatcherMux[T]{
@@ -44,12 +35,6 @@ func NewWatcherMux[T any](
 	}
 }
 
-/*******************************************************************************
- * WatcherMux[T any]
- *
- *
- ******************************************************************************/
-
 type FilterFunc func(v any) bool
 
 var NoFilter FilterFunc = nil
@@ -59,10 +44,30 @@ type watcher[T any] struct {
 	doneCh    chan struct{}
 	filter    FilterFunc
 	closeOnce sync.Once
+	sending   sync.RWMutex
+}
+
+func (w *watcher[T]) close() {
+	w.closeOnce.Do(func() {
+		close(w.doneCh)
+		w.sending.Lock()
+		defer w.sending.Unlock()
+		close(w.ch)
+	})
+}
+
+func (w *watcher[T]) whileOpen(send func()) {
+	w.sending.RLock()
+	defer w.sending.RUnlock()
+	select {
+	case <-w.doneCh:
+	default:
+		send()
+	}
 }
 
 type WatcherMux[T any] struct {
-	watchers          map[int]*watcher[T] // set of watchers
+	watchers          map[int]*watcher[T]
 	watcherIdCount    int
 	watcherChCapacity int
 
@@ -88,8 +93,7 @@ func (wm *WatcherMux[T]) Watch(filter FilterFunc) (<-chan T, func()) {
 	return w.ch, func() {
 		wm.mu.Lock()
 		defer wm.mu.Unlock()
-		close(w.doneCh)
-		w.closeOnce.Do(func() { close(w.ch) })
+		w.close()
 		delete(wm.watchers, id)
 	}
 }
@@ -116,43 +120,30 @@ func (wm *WatcherMux[T]) Done() <-chan struct{} {
 
 func (wm *WatcherMux[T]) Close() error {
 	for _, w := range wm.getWatcherList() {
-		w.closeOnce.Do(func() { close(w.ch) })
+		w.close()
 	}
 	close(wm.doneCh)
 	return nil
 }
 
-/*******************************************************************************
- * DispatchFunc[T any]
- *
- ******************************************************************************/
-
 type (
 	WatcherMuxDispatchFunc[T any] func(*WatcherMux[T], T)
 )
 
-// NonBlockingDispatchFunc may drop items if receiver does not read from the
-// channel in a timely manner.
 func NonBlockingDispatchFunc[T any](wm *WatcherMux[T], v T) {
 	for _, w := range wm.getWatcherList() {
 		if w.filter != nil && !w.filter(v) {
-			continue // skip
+			continue
 		}
-		select {
-		case <-w.doneCh:
-		case w.ch <- v:
-		default:
-		}
+		w.whileOpen(func() {
+			select {
+			case w.ch <- v:
+			default:
+			}
+		})
 	}
 }
 
-// The closure returned by NewDispatchFuncWithTimeout sends to the outgoing channels
-// sequentially. If a channel is full it will block and try to send to it for
-// `timeoutDuration` and move on to the next channel after that duration.
-//
-// This implementation may be very slow but avoids the deadlock scenarios implied
-// by the BlockingDispatchFunc, and potentially reduces the amount of items lost
-// compared to the NonBlockingDispatchFunc.
 func NewDispatchFuncWithTimeout[T any](timeoutDuration time.Duration) WatcherMuxDispatchFunc[T] {
 	return func(w *WatcherMux[T], v T) {
 		for _, w := range w.getWatcherList() {
@@ -161,8 +152,6 @@ func NewDispatchFuncWithTimeout[T any](timeoutDuration time.Duration) WatcherMux
 	}
 }
 
-// Please see internal/util/workerpool.go for more information about the
-// workerPoolQueue parameter.
 func NewDispatchFuncWithTimeoutAndWorkerPool[T any](
 	workerPoolQueue chan<- func(),
 	timeoutDuration time.Duration,
@@ -181,10 +170,11 @@ func dispatchOne[T any](w *watcher[T], timeoutDuration time.Duration, v T) {
 		return
 	}
 
-	timeoutCh := time.After(timeoutDuration)
-	select {
-	case <-w.doneCh:
-	case w.ch <- v:
-	case <-timeoutCh:
-	}
+	w.whileOpen(func() {
+		select {
+		case <-w.doneCh:
+		case w.ch <- v:
+		case <-time.After(timeoutDuration):
+		}
+	})
 }
