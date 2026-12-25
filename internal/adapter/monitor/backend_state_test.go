@@ -103,7 +103,7 @@ func TestBackendState_HealthCheckDispatch(t *testing.T) {
 	// Start a real UDP listener on localhost.
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer pc.Close()
+	defer func() { assert.NoError(t, pc.Close()) }()
 
 	// Echo goroutine: read and echo back all packets.
 	go func() {
@@ -161,11 +161,11 @@ func TestBackendState_MultipleBackendsDispatched(t *testing.T) {
 	// Start two real UDP listeners.
 	pc1, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer pc1.Close()
+	defer func() { assert.NoError(t, pc1.Close()) }()
 
 	pc2, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer pc2.Close()
+	defer func() { assert.NoError(t, pc2.Close()) }()
 
 	// Echo goroutines: read and echo back all packets.
 	go func() {

@@ -144,9 +144,8 @@ backends:
     mac: "11:22:33:44:55:66"
     port: 9090
 `
-		tmpFile, err := os.CreateTemp("", "config-*.yaml")
+		tmpFile, err := os.CreateTemp(t.TempDir(), "config-*.yaml")
 		require.NoError(t, err)
-		defer os.Remove(tmpFile.Name())
 
 		_, err = tmpFile.WriteString(yamlContent)
 		require.NoError(t, err)
@@ -177,9 +176,8 @@ backends:
 	})
 
 	t.Run("returns error for invalid YAML", func(t *testing.T) {
-		tmpFile, err := os.CreateTemp("", "config-invalid-*.yaml")
+		tmpFile, err := os.CreateTemp(t.TempDir(), "config-invalid-*.yaml")
 		require.NoError(t, err)
-		defer os.Remove(tmpFile.Name())
 
 		_, err = tmpFile.WriteString("{{{{not valid yaml")
 		require.NoError(t, err)
@@ -190,9 +188,8 @@ backends:
 	})
 
 	t.Run("returns empty config for empty file", func(t *testing.T) {
-		tmpFile, err := os.CreateTemp("", "config-empty-*.yaml")
+		tmpFile, err := os.CreateTemp(t.TempDir(), "config-empty-*.yaml")
 		require.NoError(t, err)
-		defer os.Remove(tmpFile.Name())
 		require.NoError(t, tmpFile.Close())
 
 		cfg, err := GetConfig(tmpFile.Name())
@@ -253,9 +250,8 @@ backends:
 ip: 127.0.0.1
 port: 3000
 `
-		tmpFile, err := os.CreateTemp("", "config-minimal-*.yaml")
+		tmpFile, err := os.CreateTemp(t.TempDir(), "config-minimal-*.yaml")
 		require.NoError(t, err)
-		defer os.Remove(tmpFile.Name())
 
 		_, err = tmpFile.WriteString(yamlContent)
 		require.NoError(t, err)

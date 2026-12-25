@@ -145,7 +145,7 @@ func TestTypedCluster_DoubleRun(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	err = tc.Run(context.Background())
 	assert.ErrorIs(t, err, types.ErrAlreadyRunning)
@@ -194,7 +194,7 @@ func TestTypedCluster_Send_EncodesJSON(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	sendCh := make(chan testPayload, 1)
 	err = tc.Send(sendCh)
@@ -220,7 +220,7 @@ func TestTypedCluster_Recv_DecodesJSON(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	recvCh, recvCancel := tc.Recv()
 	defer recvCancel()
@@ -249,7 +249,7 @@ func TestTypedCluster_SendRecv_RoundTrip(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	sendCh := make(chan testPayload, 1)
 	err = tc.Send(sendCh)
@@ -288,7 +288,7 @@ func TestTypedCluster_MultipleSends(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	sendCh := make(chan testPayload, 3)
 	err = tc.Send(sendCh)
@@ -320,7 +320,7 @@ func TestTypedCluster_Recv_DropsInvalidJSON(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	recvCh, recvCancel := tc.Recv()
 	defer recvCancel()
@@ -457,7 +457,7 @@ func TestTypedCluster_Send_ChannelClosed(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	sendCh := make(chan testPayload, 1)
 	err = tc.Send(sendCh)
@@ -498,7 +498,7 @@ func TestTypedCluster_Send_MarshalError(t *testing.T) {
 
 	err := tc.Run(context.Background())
 	require.NoError(t, err)
-	defer tc.Close()
+	defer func() { assert.NoError(t, tc.Close()) }()
 
 	sendCh := make(chan unmarshalable, 2)
 	err = tc.Send(sendCh)

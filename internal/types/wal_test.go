@@ -347,7 +347,7 @@ func TestSuggestion(t *testing.T) {
 
 func TestTypeAliases(t *testing.T) {
 	t.Run("RawData is []byte", func(t *testing.T) {
-		var rd RawData = []byte{1, 2, 3}
+		rd := RawData{1, 2, 3}
 		assert.Equal(t, []byte{1, 2, 3}, rd)
 	})
 

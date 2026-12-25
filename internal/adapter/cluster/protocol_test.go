@@ -33,7 +33,7 @@ func TestUDPProtocol_Listen(t *testing.T) {
 	p := NewUDPProtocol()
 	listener, err := p.Listen("127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func() { assert.NoError(t, listener.Close()) }()
 
 	addr := listener.LocalAddr()
 	require.NotNil(t, addr)
@@ -46,11 +46,11 @@ func TestUDPProtocol_Dial(t *testing.T) {
 	// Start a listener first so we have a valid address to dial.
 	listener, err := p.Listen("127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func() { assert.NoError(t, listener.Close()) }()
 
 	conn, err := p.Dial(listener.LocalAddr().String())
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	assert.NotNil(t, conn.RemoteAddr())
 }
@@ -61,12 +61,12 @@ func TestUDPProtocol_RoundTrip(t *testing.T) {
 	// Set up a listener on a random port.
 	listener, err := p.Listen("127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func() { assert.NoError(t, listener.Close()) }()
 
 	// Dial the listener address.
 	conn, err := p.Dial(listener.LocalAddr().String())
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	// Write data via the Conn.
 	payload := []byte("hello udp")

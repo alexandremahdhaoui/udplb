@@ -115,6 +115,8 @@ func waitForBGPConvergence(t *testing.T, cfg *e2eutil.TestenvConfig, timeout tim
 	}
 }
 
+var receivedPrefixes = regexp.MustCompile(`^\d+$`)
+
 // peerIsEstablished checks if a BGP peer IP appears in the summary with an Established state.
 // In FRR's "show bgp summary", an established peer shows a numeric prefix count in the State/PfxRcd
 // column (index 9). A non-established peer shows a state string like "Active", "Connect", "OpenSent".
@@ -130,9 +132,7 @@ func peerIsEstablished(bgpSummary, peerIP string) bool {
 		if len(fields) < 10 {
 			continue
 		}
-		// State/PfxRcd is at index 9. A numeric value means the peer is established.
-		matched, _ := regexp.MatchString(`^\d+$`, fields[9])
-		if matched {
+		if receivedPrefixes.MatchString(fields[9]) {
 			return true
 		}
 	}
@@ -322,29 +322,6 @@ func collectEchoBackendLog(t *testing.T, cfg *e2eutil.TestenvConfig, vmIP string
 		return ""
 	}
 	return output
-}
-
-// backendReceivedPackets returns true if the echo-backend on vmIP has received at least 1 packet.
-// It parses the JSON reports in the echo-backend log to check totalReceived.
-func backendReceivedPackets(t *testing.T, cfg *e2eutil.TestenvConfig, vmIP string) bool {
-	t.Helper()
-	log := collectEchoBackendLog(t, cfg, vmIP)
-	for _, line := range strings.Split(log, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var report struct {
-			TotalReceived int `json:"totalReceived"`
-		}
-		if err := json.Unmarshal([]byte(line), &report); err != nil {
-			continue
-		}
-		if report.TotalReceived > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // healthProbeUUID is the zero-UUID used by health probes.

@@ -128,7 +128,7 @@ func TestClusterMux_DoubleRun(t *testing.T) {
 
 	err := cm.Run(context.Background())
 	require.NoError(t, err)
-	defer cm.Close()
+	defer func() { assert.NoError(t, cm.Close()) }()
 
 	err = cm.Run(context.Background())
 	assert.ErrorIs(t, err, types.ErrAlreadyRunning)
@@ -181,7 +181,7 @@ func TestClusterMux_SendAfterRun(t *testing.T) {
 
 	err := cm.Run(context.Background())
 	require.NoError(t, err)
-	defer cm.Close()
+	defer func() { assert.NoError(t, cm.Close()) }()
 
 	ch := make(chan []byte)
 	err = cm.Send(ch)
@@ -261,7 +261,7 @@ func TestClusterMux_SendRecv_TwoNodes(t *testing.T) {
 	// Start mux2 first so we can get its listen address.
 	err = mux2.Run(context.Background())
 	require.NoError(t, err)
-	defer mux2.Close()
+	defer func() { assert.NoError(t, mux2.Close()) }()
 
 	// Get mux2's listen address and register it as a peer of mux1.
 	mux2Addr := mux2.listener.LocalAddr()
@@ -270,7 +270,7 @@ func TestClusterMux_SendRecv_TwoNodes(t *testing.T) {
 	// Start mux1.
 	err = mux1.Run(context.Background())
 	require.NoError(t, err)
-	defer mux1.Close()
+	defer func() { assert.NoError(t, mux1.Close()) }()
 
 	// Subscribe to mux2's recv.
 	recvCh, recvCancel := mux2.Recv()
@@ -338,7 +338,7 @@ func TestClusterMux_RecvLoop_CopiesBuffer(t *testing.T) {
 
 	err := mux.Run(context.Background())
 	require.NoError(t, err)
-	defer mux.Close()
+	defer func() { assert.NoError(t, mux.Close()) }()
 
 	recvCh, recvCancel := mux.Recv()
 	defer recvCancel()
@@ -347,7 +347,7 @@ func TestClusterMux_RecvLoop_CopiesBuffer(t *testing.T) {
 	addr := mux.listener.LocalAddr()
 	conn, err := proto.Dial(addr.String())
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	msg1 := []byte("message-one")
 	msg2 := []byte("message-two")
@@ -425,7 +425,7 @@ func TestClusterMux_SendLoop_NextPeersError(t *testing.T) {
 
 	err = mux.Run(context.Background())
 	require.NoError(t, err)
-	defer mux.Close()
+	defer func() { assert.NoError(t, mux.Close()) }()
 
 	// Send data; the sendLoop will call NextPeers which errors.
 	// This should not crash, just log an error.
@@ -464,7 +464,7 @@ func TestClusterMux_SendLoop_DialError(t *testing.T) {
 
 	err = mux.Run(context.Background())
 	require.NoError(t, err)
-	defer mux.Close()
+	defer func() { assert.NoError(t, mux.Close()) }()
 
 	// Send data; the sendLoop will call Dial which errors.
 	sendCh <- []byte("test")
@@ -507,7 +507,7 @@ func TestClusterMux_SendLoop_WriteError(t *testing.T) {
 
 	err = mux.Run(context.Background())
 	require.NoError(t, err)
-	defer mux.Close()
+	defer func() { assert.NoError(t, mux.Close()) }()
 
 	// Send data; the sendLoop will dial successfully but Write will error.
 	sendCh <- []byte("test")
@@ -690,7 +690,7 @@ func TestClusterMux_SendLoop_SourceChannelClosed(t *testing.T) {
 
 	err = mux.Run(context.Background())
 	require.NoError(t, err)
-	defer mux.Close()
+	defer func() { assert.NoError(t, mux.Close()) }()
 
 	// Close the source channel. The merge goroutine should exit gracefully.
 	close(sendCh)

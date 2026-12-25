@@ -95,7 +95,7 @@ func TestRemoteAssignment_ReceiveAssignment(t *testing.T) {
 	tmpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
 	listenAddr := tmpConn.LocalAddr().String()
-	tmpConn.Close()
+	require.NoError(t, tmpConn.Close())
 
 	watcherMux := util.NewWatcherMux[types.Assignment](
 		util.WatcherMuxRecommendedBufferSize,
@@ -125,7 +125,7 @@ func TestRemoteAssignment_ReceiveAssignment(t *testing.T) {
 
 	conn, err := net.Dial("udp", listenAddr)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	_, err = conn.Write(data)
 	require.NoError(t, err)
@@ -144,7 +144,7 @@ func TestRemoteAssignment_MalformedJSONDropped(t *testing.T) {
 	tmpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
 	listenAddr := tmpConn.LocalAddr().String()
-	tmpConn.Close()
+	require.NoError(t, tmpConn.Close())
 
 	watcherMux := util.NewWatcherMux[types.Assignment](
 		util.WatcherMuxRecommendedBufferSize,
@@ -165,7 +165,7 @@ func TestRemoteAssignment_MalformedJSONDropped(t *testing.T) {
 	// Send malformed JSON.
 	conn, err := net.Dial("udp", listenAddr)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	_, err = conn.Write([]byte("this is not json"))
 	require.NoError(t, err)
@@ -195,7 +195,7 @@ func TestRemoteAssignment_EmptyPacketDropped(t *testing.T) {
 	tmpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
 	listenAddr := tmpConn.LocalAddr().String()
-	tmpConn.Close()
+	require.NoError(t, tmpConn.Close())
 
 	watcherMux := util.NewWatcherMux[types.Assignment](
 		util.WatcherMuxRecommendedBufferSize,
@@ -215,7 +215,7 @@ func TestRemoteAssignment_EmptyPacketDropped(t *testing.T) {
 
 	conn, err := net.Dial("udp", listenAddr)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	// Send empty packet.
 	_, err = conn.Write([]byte{})
