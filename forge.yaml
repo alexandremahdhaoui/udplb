@@ -54,8 +54,12 @@ build:
       args:
         - "-c"
         - |
+          set -e
+          plugins="$PWD/build/protoc-plugins"
+          GOBIN="$plugins" go install google.golang.org/protobuf/cmd/protoc-gen-go
+          GOBIN="$plugins" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
           for proto in $(find ./pkg/apis -name '*.proto'); do
-            protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative "$proto"
+            protoc --plugin="$plugins/protoc-gen-go" --plugin="$plugins/protoc-gen-go-grpc" --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative "$proto"
           done
 
   - name: generated-mocks
